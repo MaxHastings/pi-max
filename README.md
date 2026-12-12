@@ -5,12 +5,14 @@ decide what to build or fix next. Give [Pi](https://github.com/earendil-works/pi
 direction, ask it to inspect your code, then approve one task and review the resulting diff.
 You can also start with a task you already have in mind.
 
-[![Watch a Rust triangle grow into an editable voxel island with Build and Maintain](./docs/images/pi-max-little-world.webp)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.2/Pi-Max-Little-World.mp4)
+[![Three tasks, one beat. Build adds drums, Maintain fixes a playback reset, and a new direction brings in the bass.](./docs/images/pi-max-pulse.webp)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.6/Pi-Max-Pulse.mp4)
 
-**[Watch with sound · 30 seconds · MP4](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.2/Pi-Max-Little-World.mp4)**
+**[Watch Pulse with sound · 36 seconds · MP4](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.6/Pi-Max-Pulse.mp4)** · Edited from a live Qwen session in Pi-Max.
 
-In this edited demo, Build suggests a grid. When the blocks turn out to be one solid slab,
-Maintain spots the obstacle. After the fix, you can remove one block and put it back.
+**Build** suggests drums and bass for Pulse, a drum machine. We edit the task and
+approve just the drums. Tapping a pad on step 6 sends playback back to step 1.
+**Maintain** finds the reset. After we approve the fix, **Review** shows the one line
+Pi removed. Now playback continues to step 7. Time to bring in the bass.
 
 ## Download Pi-Max
 
