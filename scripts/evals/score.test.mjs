@@ -113,7 +113,18 @@ test("measure checks identity and command evidence", () => {
   ];
   const stats = measure(events, "p", "m", "low");
   assert.equal(stats.valid, true);
-  assert.equal(stats.baselineEvidence, true);
+  assert.equal(stats.baselineEvidence, false);
+  const results = [0, 2].map((id, i) => ({
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolCallId: id,
+      isError: true,
+      content: [{ type: "text", text: "# fail " + (2 - i) }],
+    },
+  }));
+  assert.equal(measure([...events, ...results], "p", "m", "low").baselineEvidence, true);
+  assert.equal(measure([...events, ...results.reverse()], "p", "m", "low").baselineEvidence, false);
   assert.equal(stats.nodeEvidence, false);
   assert.equal(stats.repeats, 1);
   assert.equal(stats.tokens, 45);
