@@ -1259,6 +1259,45 @@ test("an oversized checkout offers live Git changes after approval without claim
   }
 });
 
+test("repeated shell commands stay visible and expandable while work continues", async ({}, info) => {
+  const held = deferred();
+  const commands = ["echo alpha", "echo beta", "echo alpha", "echo beta", "echo alpha"];
+  const { server, launch } = await setup(() => {
+    const command = commands.shift();
+    return command
+      ? { tool: "bash", args: { command } }
+      : { text: "Checking results.", finishAfter: held.promise };
+  });
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Create task", exact: true }).click();
+    await page.getByRole("textbox", { name: "Task", exact: true }).fill("Check the output.");
+    await page.getByRole("button", { name: "Start task" }).click();
+    await expect(page.getByText("Checking results.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Stop run" })).toBeVisible();
+    const calls = page.locator(".timeline-tool");
+    await expect(calls).toHaveCount(5);
+    await expect(calls.nth(3)).toContainText("2× ·");
+    await expect(calls.last()).toContainText("3× ·");
+    await waitForTimelineLayout(page);
+    await calls
+      .last()
+      .getByRole("button", { name: /echo alpha/ })
+      .click();
+    await expect(calls.last().locator(".timeline-tool__body")).toContainText("alpha");
+    await page.screenshot({ path: info.outputPath("commands.png") });
+    held.open();
+    await expect(page.getByRole("button", { name: "Stop run" })).toHaveCount(0);
+    expect(server.requests).toHaveLength(6);
+  } finally {
+    held.open();
+    await app.close();
+    await server.close();
+  }
+});
+
 test("a change made after steering still references the approved task", async () => {
   const held = deferred();
   const { server, launch } = await setup((request) => {
