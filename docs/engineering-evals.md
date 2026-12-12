@@ -4,6 +4,10 @@ The default test follows one project through successive recommendations and appr
 It asks whether Pi-Max can reach a useful outcome and then change direction without
 breaking earlier work. Each run uses one thread in real Electron with a live provider.
 
+The [large-project field trials](large-project-trials.md) cover Linux Kbuild, CPython
+test discovery and a Max Pi restart bug. They include review limits, failed repairs
+and a five-minute approval that produced no edits.
+
 ## Project direction workflow
 
 Run `pnpm eval:run` after configuring the provider below. The [reading-list project](../scripts/evals/reading-list.mjs)
