@@ -422,6 +422,126 @@ test("recovery does not promote an older interrupted interval above a newer comp
   ).toMatchObject({ outcome: "interrupted", updatedAt: olderTimestamp });
 });
 
+test("large turns pin changed Git blobs and raw edits without copying the checkout", async () => {
+  const { workspace, userData } = await fixture();
+  const store = new TurnCheckpointStore(userData, { maxFiles: 7, timeoutMs: 10_000 });
+  for (const name of ["clean", "rename", "deleted", "same", "restored", "untouched", "a", "b"]) {
+    await writeFile(join(workspace, name), name + "\n");
+  }
+  await git(workspace, ["add", "."]);
+  await git(workspace, ["commit", "-m", "base"]);
+  await writeFile(join(workspace, "same"), "staged\n");
+  await git(workspace, ["add", "same"]);
+  await writeFile(join(workspace, "same"), "staged\nlocal\n");
+  await unlink(join(workspace, "restored"));
+  await writeFile(join(workspace, "notes"), "personal");
+  const index = await readFile(join(workspace, ".git/index"));
+  const signal = new AbortController().signal;
+  const first = boundary(workspace, "large", "opening");
+  await store.recordBoundary(first, signal);
+  await writeFile(join(workspace, "clean"), "changed\n");
+  await rename(join(workspace, "rename"), join(workspace, "new"));
+  await unlink(join(workspace, "deleted"));
+  await writeFile(join(workspace, "restored"), "restored\n");
+  await writeFile(join(workspace, "same"), "staged\nlocal\nagent\n");
+  await store.recordBoundary(boundary(workspace, "large", "closing"), signal);
+  expect(await readFile(join(workspace, ".git/index"))).toEqual(index);
+  await rename(workspace, workspace + "-moved");
+  const reopened = new TurnCheckpointStore(userData);
+  const turn = await reopened.resolve({ target: first.sessionRef, checkoutId: "repo" });
+  expect(turn.state).toBe("available");
+  if (turn.state !== "available") throw Error(turn.message);
+  const { repositoryPath, beforeTreeOid, afterTreeOid } = turn;
+  const changes = await git(repositoryPath, [
+    "diff",
+    "--no-renames",
+    "--name-only",
+    beforeTreeOid,
+    afterTreeOid,
+  ]);
+  expect(changes.toString().trim().split("\n")).toEqual([
+    "clean",
+    "deleted",
+    "new",
+    "rename",
+    "restored",
+    "same",
+  ]);
+  expect((await git(repositoryPath, ["show", beforeTreeOid + ":same"])).toString()).toBe(
+    "staged\nlocal\n",
+  );
+  expect((await git(repositoryPath, ["show", beforeTreeOid + ":clean"])).toString()).toBe(
+    "clean\n",
+  );
+  expect((await git(repositoryPath, ["ls-tree", beforeTreeOid, "untouched"])).length).toBe(0);
+});
+
+test("indexed transitions preserve raw filtered and assume-unchanged files without running filters", async () => {
+  const { directory, workspace, userData } = await fixture();
+  const store = new TurnCheckpointStore(userData, { maxFiles: 3, timeoutMs: 10_000 });
+  for (const name of ["assumed", "other", "unused"])
+    await writeFile(join(workspace, name), "original\n");
+  await writeFile(join(workspace, ".gitattributes"), "filtered filter=sentinel\n");
+  await writeFile(join(workspace, "filtered"), "original\n");
+  await git(workspace, ["add", "."]);
+  await git(workspace, ["update-index", "--assume-unchanged", "assumed"]);
+  await git(workspace, [
+    "config",
+    "filter.sentinel.clean",
+    "sh -c 'echo invoked >> ../filter-log; cat'",
+  ]);
+  expect(await readdir(directory)).not.toContain("filter-log");
+  const signal = new AbortController().signal;
+  const first = boundary(workspace, "one", "opening");
+  await store.recordBoundary(first, signal);
+  await writeFile(join(workspace, "filtered"), "raw\r\n");
+  await writeFile(join(workspace, "other"), "first change");
+  const second = boundary(workspace, "two", "opening");
+  await store.recordBoundary(
+    { ...boundary(workspace, "one", "closing"), opening: second.opening },
+    signal,
+  );
+  await writeFile(join(workspace, "assumed"), "second change");
+  await store.recordBoundary(boundary(workspace, "two", "closing"), signal);
+  const [one, two] = await Promise.all(
+    ["one", "two"].map((checkpointId) =>
+      store.resolve({ target: first.sessionRef, checkoutId: "repo", checkpointId }),
+    ),
+  );
+  if (one?.state !== "available" || two?.state !== "available")
+    throw Error(JSON.stringify([one, two]));
+  expect(one.afterTreeOid).toBe(two.beforeTreeOid);
+  expect(
+    (await git(store.repositoryPath, ["show", one.afterTreeOid + ":filtered"])).toString(),
+  ).toBe("raw\r\n");
+  expect(
+    (
+      await git(store.repositoryPath, ["diff", "--name-only", two.beforeTreeOid, two.afterTreeOid])
+    ).toString(),
+  ).toBe("assumed\n");
+  expect(await readdir(directory)).not.toContain("filter-log");
+});
+
+test("large turns fail closed on index drift or an oversized changed blob", async () => {
+  const { workspace, userData } = await fixture();
+  await writeFile(join(workspace, "large"), "0123456789");
+  await writeFile(join(workspace, "small"), "x");
+  await git(workspace, ["add", "."]);
+  const store = new TurnCheckpointStore(userData, { maxBytes: 8, timeoutMs: 10_000 });
+  const signal = new AbortController().signal;
+  for (const name of ["small", "large", "stage"]) {
+    const first = boundary(workspace, name, "opening");
+    await store.recordBoundary(first, signal);
+    if (name === "stage") await git(workspace, ["add", "large"]);
+    else await writeFile(join(workspace, name), "new");
+    await store.recordBoundary(boundary(workspace, name, "closing"), signal);
+    const turn = (await store.listTurns(first.sessionRef)).find((t) => t.checkpointId === name);
+    expect(turn?.state).toBe(name === "small" ? "available" : "unavailable");
+    if (name !== "small")
+      expect(turn).toMatchObject({ captureIssue: name === "stage" ? "unverified" : "limit" });
+  }
+});
+
 test("only settled limited turns offer a fallback and never resolve to an exact review", async () => {
   const { workspace, userData } = await fixture();
   const store = new TurnCheckpointStore(userData, { maxFiles: 1 });
@@ -749,28 +869,35 @@ test("incremental captures reread only changed files and still see same-size rew
   });
 });
 
-test("a checkout too slow for its first boundary builds its inventory in the background", async () => {
-  const { workspace, store } = await fixture();
-  await writeFile(join(workspace, "file.txt"), "contents");
-  await ageFixtureFiles();
-  const aborted = new AbortController();
-  aborted.abort();
-  await store.recordBoundary(boundary(workspace, "first", "opening"), aborted.signal);
-  expect((await store.list({ workspaceId: "repo", sessionId: "task" }))[0]).toMatchObject({
-    before: { state: "unavailable", code: "capture-aborted" },
+for (const indexed of [false, true]) {
+  test(`a cancelled first boundary warms the ${indexed ? "indexed" : "full"} inventory in the background`, async () => {
+    const { workspace, userData } = await fixture();
+    const store = new TurnCheckpointStore(userData, indexed ? { maxFileBytes: 16 } : {});
+    if (indexed) {
+      await writeFile(join(workspace, "tracked"), "larger than sixteen bytes");
+      await git(workspace, ["add", "tracked"]);
+    }
+    await writeFile(join(workspace, "file.txt"), "contents");
+    await ageFixtureFiles();
+    const aborted = new AbortController();
+    aborted.abort();
+    await store.recordBoundary(boundary(workspace, "first", "opening"), aborted.signal);
+    expect((await store.list({ workspaceId: "repo", sessionId: "task" }))[0]).toMatchObject({
+      before: { state: "unavailable", code: "capture-aborted" },
+    });
+    await until(async () => (await snapshotRefs(store)).length === 1);
+    const [warmed] = await snapshotRefs(store);
+    await store.recordBoundary(
+      boundary(workspace, "second", "opening"),
+      new AbortController().signal,
+    );
+    const second = (await store.list({ workspaceId: "repo", sessionId: "task" })).find(
+      (record) => record.checkpointId === "second",
+    )!;
+    expect(second.before).toMatchObject({ state: "available", treeOid: warmed });
+    expect(await snapshotRefs(store)).toEqual([warmed]);
   });
-  await until(async () => (await snapshotRefs(store)).length === 1);
-  const [warmed] = await snapshotRefs(store);
-  await store.recordBoundary(
-    boundary(workspace, "second", "opening"),
-    new AbortController().signal,
-  );
-  const second = (await store.list({ workspaceId: "repo", sessionId: "task" })).find(
-    (record) => record.checkpointId === "second",
-  )!;
-  expect(second.before).toMatchObject({ state: "available", treeOid: warmed });
-  expect(await snapshotRefs(store)).toEqual([warmed]);
-});
+}
 
 test("retention caps records, deletes unneeded refs and prunes their objects", async () => {
   const { workspace, userData } = await fixture();

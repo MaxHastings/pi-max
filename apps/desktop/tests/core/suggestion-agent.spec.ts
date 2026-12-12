@@ -1365,6 +1365,58 @@ test("message-scoped discovery stays with its thread and Stop cancels its real r
   }
 });
 
+test("a large tracked checkout keeps Review and Request fix scoped to the approval", async ({}, info) => {
+  const { server, launch, file } = await setup((request) => {
+    if (!requestText(request).includes("Approved task"))
+      return { text: "Task: Turn off the feature." };
+    return request.messages.at(-1)?.role === "tool"
+      ? { text: "Feature disabled." }
+      : {
+          tool: "edit",
+          args: {
+            path: "feature.ts",
+            edits: [{ oldText: "feature = true", newText: "feature = false" }],
+          },
+        };
+  });
+  const root = dirname(file);
+  const big = join(root, "large.bin");
+  await writeFile(big, "");
+  await truncate(big, 17 * 1024 * 1024);
+  await commitAllInGitRepo(root, "Track a large resource");
+  await writeFile(file, "// unrelated draft\nexport const feature = true;\n");
+  await writeFile(join(root, "personal.txt"), "local notes");
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Maintain", exact: true }).click();
+    await page
+      .getByRole("region", { name: "Suggested task" })
+      .getByRole("button", { name: "Start task" })
+      .click();
+    await expect(page.getByText("Feature disabled.", { exact: true })).toBeVisible();
+    const changes = page.getByTestId("turn-changes");
+    await expect(changes).toContainText("feature.ts");
+    await expect(changes).not.toContainText("personal.txt");
+    await expect(changes).not.toContainText("large.bin");
+    await waitForTimelineLayout(page);
+    await changes.getByRole("button", { name: "Request fix" }).click();
+    await page
+      .getByRole("region", { name: "Request a fix" })
+      .getByRole("button", { name: "Cancel" })
+      .click();
+    await waitForTimelineLayout(page);
+    await changes.getByRole("button", { name: "Review", exact: true }).click();
+    await expect(page.locator('.diff-panel__file[data-file-path="feature.ts"]')).toBeVisible();
+    await expect(page.locator(".diff-panel__file")).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath("large-turn.png") });
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("an oversized checkout offers live Git changes after approval without claiming an exact diff", async ({}, info) => {
   const { server, launch, file } = await setup((request) =>
     request.messages.at(-1)?.role === "tool"
