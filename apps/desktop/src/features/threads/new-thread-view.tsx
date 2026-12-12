@@ -36,7 +36,7 @@ import { ExtensionFlagsSelector } from "./extension-flags-selector";
 import { NewThreadDirection } from "./new-thread-direction";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import type { PrepareTaskDraftInput } from "../../../contracts/code-suggestion";
-import { TaskDraftDialog } from "../conversation/task-draft-dialog";
+import { TaskDraft } from "../conversation/task-draft";
 
 interface NewThreadViewProps {
   readonly api: PiDesktopApi;
@@ -149,7 +149,8 @@ export function NewThreadView({
   const chatOpen = chatRequested || Boolean(prompt) || attachments.length > 0;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const workspace = workspaces.find((entry) => entry.id === selectedWorkspaceId);
-  const [taskDraft, setTaskDraft] = useState<PrepareTaskDraftInput>();
+  const [draft, setTaskDraft] = useState<PrepareTaskDraftInput>();
+  const taskDraft = draft?.workspaceId === workspace?.id ? draft : undefined;
 
   useEffect(() => {
     if (chatOpen) composerRef.current?.focus();
@@ -188,14 +189,14 @@ export function NewThreadView({
             <PiLogoMark />
           </div>
           <h1 className="new-thread__title">
-            What direction do you want to take {workspace.name}?
+            {taskDraft ? workspace.name : `What direction do you want to take ${workspace.name}?`}
           </h1>
           <div className="new-thread__workspace-picker">
             <select
               className="new-thread__workspace"
               aria-label="Workspace"
               value={workspace.id}
-              disabled={startingSuggestion}
+              disabled={startingSuggestion || !!taskDraft}
               onChange={(event) => onSelectWorkspace(event.target.value)}
             >
               {workspaces.map((entry) => (
@@ -207,32 +208,34 @@ export function NewThreadView({
           </div>
         </div>
 
-        <NewThreadDirection
-          key={workspace.id}
-          api={api}
-          workspaceId={workspace.id}
-          model={provider && modelId ? { provider, modelId } : undefined}
-          starting={startingSuggestion}
-          needsModel={modelOnboarding.requiresModelSelection}
-          startError={suggestionError}
-          onStart={onStartSuggestion}
-          onCreateTask={() => {
-            setTaskDraft({
-              workspaceId: workspace.id,
-              ...(provider && modelId ? { model: { provider, modelId } } : {}),
-            });
-          }}
-          onClearError={onClearError}
-        />
-        {taskDraft?.workspaceId === workspace.id && (
-          <TaskDraftDialog
+        <div hidden={!!taskDraft}>
+          <NewThreadDirection
+            key={workspace.id}
+            api={api}
+            workspaceId={workspace.id}
+            model={provider && modelId ? { provider, modelId } : undefined}
+            starting={startingSuggestion}
+            needsModel={modelOnboarding.requiresModelSelection}
+            startError={suggestionError}
+            onStart={onStartSuggestion}
+            onCreateTask={() => {
+              setTaskDraft({
+                workspaceId: workspace.id,
+                ...(provider && modelId ? { model: { provider, modelId } } : {}),
+              });
+            }}
+            onClearError={onClearError}
+          />
+        </div>
+        {taskDraft && (
+          <TaskDraft
             api={api}
             target={taskDraft}
             onStart={onStartTask}
             onClose={() => setTaskDraft(undefined)}
           />
         )}
-        <div className="new-thread__setup" inert={startingSuggestion}>
+        <div className="new-thread__setup" inert={startingSuggestion || !!taskDraft}>
           <NewThreadConfiguration
             runtime={runtime}
             environment={environment}
@@ -251,7 +254,7 @@ export function NewThreadView({
             onOpenSettings={onOpenModelSettings}
           />
         </div>
-        {!chatOpen && (
+        {!taskDraft && !chatOpen && (
           <button
             type="button"
             className="button button--secondary new-thread__ask"
@@ -261,7 +264,7 @@ export function NewThreadView({
             Ask Pi a question
           </button>
         )}
-        {chatOpen && (
+        {!taskDraft && chatOpen && (
           <div className="new-thread__composer composer" inert={startingSuggestion}>
             <div className="conversation conversation--composer">
               <ComposerSurface

@@ -1,12 +1,13 @@
-const discoveryScope =
-  "Use existing code as context and follow the current direction even if it changes course. Check relevant source with a few focused lookups relative to the project root. Skip build output and .git. Give one small suggestion in two sentences.";
+const proposal =
+  'Explain why in one sentence. If you have a concrete next step, finish with a separate plain line starting with "Task: " followed by one short instruction including how to check it. Use the user’s language after the label. Omit the task line if you need clarification or have no recommendation.';
+const discoveryScope = `Use existing code as context and follow the current direction even if it changes course. Check relevant source with a few focused lookups relative to the project root. Skip build output and .git. ${proposal}`;
 
 export const DEFAULT_SUGGESTION_PROMPTS = {
   "refine-direction":
     "Clarify this project direction in no more than a few sentences. Preserve its intent.",
   "next-step": `Find one useful capability to add next for the current project direction. For an empty project, suggest a first step. ${discoveryScope}`,
   maintain: `Given the current project direction, identify one source of friction worth fixing next. Explain which next step it blocks and suggest one small fix. If you cannot verify an obstacle, say so and recommend continuing with Build. ${discoveryScope}`,
-  another: "Given the same context, suggest one different small step in two sentences.",
+  another: `Given the same context, suggest one different small step. ${proposal}`,
   prepare:
     "Turn this into one concise, actionable development task. Keep the original scope and include a way to verify the result.",
   start:

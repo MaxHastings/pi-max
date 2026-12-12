@@ -151,7 +151,7 @@ test("highlighted text creates a task scoped to the rendered words and preserves
     await expect(action).toBeVisible();
     await page.screenshot({ path: info.outputPath("highlight.png") });
     await action.click();
-    const dialog = page.getByRole("dialog", { name: "Create task" });
+    const dialog = page.getByRole("region", { name: "Create task" });
     await expect(dialog.locator("pre")).toHaveText("Restore the last file");
     await expect(dialog.getByRole("textbox")).toHaveValue("Restore the last file");
     await dialog.getByRole("button", { name: "Cancel" }).click();

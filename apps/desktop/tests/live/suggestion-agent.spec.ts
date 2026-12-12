@@ -82,6 +82,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     const users = page.locator(".timeline-item--user");
     const replies = page.locator(".timeline-item--assistant");
     const choices = page.getByRole("group", { name: "Suggestion actions" });
+    const proposal = page.getByRole("region", { name: "Suggested task" });
     const stop = page.getByRole("button", { name: "Stop run" });
     const file = join(workspace, "app.ts");
     const before = await readFile(file, "utf8");
@@ -93,7 +94,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
       await expect(users.last()).toContainText(prompt);
       metrics[`${name}Prompt`] = Math.round(performance.now() - startedAt);
       await writeFile(testInfo.outputPath("latency-ms.json"), JSON.stringify(metrics, null, 2));
-      const another = choices.getByRole("button", { name: "Give me another" });
+      const another = page.getByRole("button", { name: "Give me another" });
       const retry = choices.getByRole("button", { name: "Retry", exact: true });
       // Stop can disappear between attempts. Only the settled action buttons
       // signal that discovery has handed control back to the user.
@@ -125,7 +126,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
       page.getByRole("button", { name: "Build", exact: true }),
       /one useful capability to add next/,
     );
-    await expect(choices.getByRole("button", { name: "Try this", exact: true })).toBeVisible();
+    await expect(proposal.getByRole("button", { name: "Start task", exact: true })).toBeVisible();
     await expect(
       page
         .locator(".timeline-tool")
@@ -140,7 +141,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await waitForTimelineLayout(page);
     await measure(
       "another",
-      choices.getByRole("button", { name: "Give me another" }),
+      page.getByRole("button", { name: "Give me another" }),
       DEFAULT_SUGGESTION_PROMPTS.another,
     );
     await expect(draft).toHaveValue("Keep this draft.");
@@ -153,7 +154,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
       page.getByRole("button", { name: "Maintain", exact: true }),
       /source of friction/,
     );
-    await expect(choices.getByRole("button", { name: "Try this", exact: true })).toBeVisible();
+    await expect(proposal.getByRole("button", { name: "Start task", exact: true })).toBeVisible();
     await expect(
       page
         .locator(".timeline-tool")
@@ -166,28 +167,12 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await page.screenshot({ path: testInfo.outputPath("live-maintain-turn.png") });
 
     await waitForTimelineLayout(page);
-    const reviewAt = performance.now();
-    await choices.getByRole("button", { name: "Try this", exact: true }).click();
-    const review = page.getByRole("dialog", { name: "Review task" });
-    const startTask = review.getByRole("button", { name: "Start task", exact: true });
-    await expect(review).toBeVisible();
-    metrics.reviewReady = Math.round(performance.now() - reviewAt);
-    await expect(review.getByRole("button", { name: "Refine", exact: true })).toBeEnabled({
-      timeout: 50000,
-    });
-    metrics.refinementCompleted = Math.round(performance.now() - reviewAt);
+    const startTask = proposal.getByRole("button", { name: "Start task", exact: true });
+    const approved = await proposal.locator(".task-proposal__text").innerText();
+    expect(approved).toMatch(/getNote|app\.ts|index/i);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(startTask).toBeEnabled();
-    await expect(review.getByRole("alert")).toHaveCount(0);
-    const recommendation = await review.locator("pre").first().textContent();
-    expect(await review.getByRole("textbox").inputValue()).not.toBe(recommendation);
-    await expect(review.locator("pre").last()).toContainText(goal);
-    await expect(review.getByRole("textbox")).toHaveValue(/getNote|app\.ts|index/i);
-    expect(await readFile(file, "utf8")).toBe(before);
-    await expect(review.getByRole("button", { name: "Cancel", exact: true })).toBeEnabled();
-    await page.screenshot({ path: testInfo.outputPath("live-task-confirmation.png") });
-    await waitForTimelineLayout(page);
     const startingAt = performance.now();
-    const approved = await review.getByRole("textbox").inputValue();
     await startTask.click();
     await expect(users.last()).toContainText(DEFAULT_SUGGESTION_PROMPTS.start);
     metrics.startPrompt = Math.round(performance.now() - startingAt);
@@ -213,7 +198,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await page.screenshot({ path: testInfo.outputPath("live-approved-work.png") });
     await waitForTimelineLayout(page);
     await changeCard.getByRole("button", { name: "Request fix" }).click();
-    const fix = page.getByRole("dialog", { name: "Request a fix" });
+    const fix = page.getByRole("region", { name: "Request a fix" });
     await expect(fix.locator("pre")).toContainText("app.ts");
     await expect(fix.locator("pre")).toContainText(approved.trim());
     await expect(fix.getByRole("button", { name: "Start task" })).toBeDisabled();

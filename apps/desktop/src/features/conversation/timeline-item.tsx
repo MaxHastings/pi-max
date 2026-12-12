@@ -1,3 +1,4 @@
+import { ProposalContext } from "./composer-suggestion-actions";
 import { MessageSuggestionActionContext } from "./message-suggestion-action";
 import { useContext, useMemo, useRef } from "react";
 import type {
@@ -12,7 +13,12 @@ import type {
   TimelineTurnMarker,
   TimelineWorkingIndicator,
 } from "../../../contracts/timeline-types";
-import { printedToolCall } from "../../../contracts/suggestion-turn";
+import { CREATED_TASK_TAG } from "../../../contracts/code-suggestion";
+import {
+  DEFAULT_SUGGESTION_PROMPTS,
+  approvedTaskText,
+} from "../../../contracts/suggestion-prompts";
+import { printedToolCall, SUGGESTION_MESSAGE_TAGS } from "../../../contracts/suggestion-turn";
 import type { ScheduledTaskOrigin } from "../../../contracts/scheduled-tasks";
 import { parseCrossProjectMessage } from "../../../contracts/thread-message";
 import { extensionToolRowLabel } from "../../../contracts/tool-labels";
@@ -49,6 +55,26 @@ import {
 } from "../../ui/icons";
 import { useCopyText } from "../../ui/use-copy-text";
 import { extensionToLanguage } from "../../ui/syntax-highlight";
+
+const workflowRequests = [
+  [SUGGESTION_MESSAGE_TAGS["next-step"], "next-step", "Build"],
+  [SUGGESTION_MESSAGE_TAGS.maintain, "maintain", "Maintain"],
+  [SUGGESTION_MESSAGE_TAGS.another, "another", "Give me another"],
+  [CREATED_TASK_TAG, "start", "Approved task"],
+] as const;
+
+// Fold only the stock instruction. Keep the user's direction, references and task visible.
+function defaultRequest({ messageTag, text }: SessionTranscriptMessage) {
+  if (!messageTag) return;
+  const request = workflowRequests.find(([tag]) => tag === messageTag);
+  if (!request) return;
+  const [, action, label] = request;
+  const instruction = DEFAULT_SUGGESTION_PROMPTS[action];
+  if (text !== instruction && !text.startsWith(instruction + "\n\n")) return;
+  const body =
+    action === "start" ? approvedTaskText(text) : text.slice(instruction.length).trimStart();
+  if (body !== undefined) return { instruction, body, label };
+}
 
 export function TimelineItem({
   item,
@@ -156,6 +182,8 @@ function TimelineMessage({
   readonly onOpenAnnotation?: OpenAnnotation;
 }) {
   const articleRef = useRef<HTMLElement | null>(null);
+  const proposal = useContext(ProposalContext);
+  const task = proposal?.messageId === item.id ? proposal : undefined;
   const crossProject = useMemo(
     () => (item.role === "user" ? parseCrossProjectMessage(item.text) : null),
     [item.role, item.text],
@@ -176,7 +204,8 @@ function TimelineMessage({
 
   if (item.role === "user") {
     const copyText = crossProject?.body ?? item.text;
-    const body = annotated ? annotated.body : copyText;
+    const request = !annotated && !crossProject ? defaultRequest(item) : undefined;
+    const body = annotated?.body ?? request?.body ?? copyText;
     return (
       <article className="timeline-item timeline-item--user" ref={articleRef}>
         <div className="timeline-item__user-stack">
@@ -217,7 +246,13 @@ function TimelineMessage({
               </div>
             ) : null}
             {annotated ? <SentAnnotations annotations={annotated.annotations} /> : null}
-            {annotated && !body.trim() ? null : (
+            {request && (
+              <details className="timeline-item__request">
+                <summary>{request.label}</summary>
+                <p>{request.instruction}</p>
+              </details>
+            )}
+            {!body.trim() ? null : (
               <MessageMarkdown
                 annotationRoot
                 text={body}
@@ -268,9 +303,26 @@ function TimelineMessage({
         annotationRoot
         suggestionMessageId={item.sourceMessageId ?? item.id}
         onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
-        text={item.text}
+        text={task ? task.reason : item.text}
         workspacePath={workspacePath}
       />
+      {task && (
+        <section className="task-proposal" aria-label="Suggested task">
+          <strong>Suggested task</strong>
+          <div className="task-proposal__text">{task.text}</div>
+          <div className="task-proposal__actions">
+            <button type="button" className="button button--primary" onClick={task.start}>
+              Start task
+            </button>
+            <button type="button" className="button button--secondary" onClick={task.edit}>
+              Edit
+            </button>
+            <button type="button" className="button button--ghost" onClick={task.another}>
+              Give me another
+            </button>
+          </div>
+        </section>
+      )}
       {forkable || item.text.trim() ? (
         <div className="timeline-item__actions">
           {forkable ? (
@@ -292,7 +344,7 @@ function TimelineMessage({
             </button>
           ) : null}
           {item.text.trim() ? <MessageCopyButton text={item.text} /> : null}
-          {item.text.trim() && !item.incomplete && <ReplyTaskButton message={item} />}
+          {!task && item.text.trim() && !item.incomplete && <ReplyTaskButton message={item} />}
         </div>
       ) : null}
       {markers}
