@@ -68,7 +68,7 @@ and one test imported a module relative to a script in `/tmp`. The agent recover
 but wrote `/tmp/check.mjs` outside the workspace. Run live tests in a disposable
 environment. A separate seven-book check combined search, favorites, archiving,
 restoring and reading progress successfully. The scope remains one small project
-with predefined interfaces and scripted approvals. Transfer to a new domain is untested.
+with predefined interfaces and scripted approvals.
 
 ### Using the results without tuning to the fixture
 
@@ -83,6 +83,53 @@ A useful product change should have a reason that makes sense without mentioning
 the benchmark. Keep scripted approval rules and project-specific assumptions in
 `scripts/evals`. If an extra prompt, retry or tool adds time and complexity without
 a repeatable benefit on fresh work, prefer the simpler behavior.
+
+### Field trial with Linux 6.12 KUnit
+
+On December 12, 2026, Pi-Max at `e3563e50` ran one live Electron thread with
+`qwen4-35b-a3b-gsq-rco-iq3_xxs` on low thinking. We copied a local Linux 6.12
+source snapshot into a private Git workspace with 86,667 tracked paths. The
+original had no Git history. No defects were planted. The renderer was visible
+with test hooks off and native focus unavailable. An earlier launch with an
+extra macOS sandbox timed out before discovery. The standard launcher worked.
+
+The evaluator chose proposals interactively and checked results after each
+approval. All four approvals matched the saved session, including one manual
+rewrite. Git status, HEAD and the tracked diff matched before and after each
+discovery. Each priority change used the project direction editor in the same
+thread with earlier edits still present.
+
+| Step                         | Decision and outcome                                                                                                                                                        | Python suite    |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| Baseline                     | Even `parse --help` crashed on macOS during CPU affinity lookup.                                                                                                            | 27 errors in 74 |
+| Maintain saved-log triage    | Accepted a cleaner bad-path error. The startup crash still blocked the CLI.                                                                                                 | 27 errors in 74 |
+| Maintain again               | Declined a mixed-language path change. **Give me another** proposed running tests in the wrong directory. Edited the task to fix startup while preserving Linux CPU limits. | 78 passed       |
+| Build shell pipeline support | Accepted explicit `parse -` for stdin. File input and the earlier fixes still worked.                                                                                       | 81 passed       |
+| Maintain the patch           | Removed a duplicate import and repeated setup. A new helper with a boolean flag grew the test diff from 77 to 80 added lines. Simplicity remained a judgment call.          | 81 passed       |
+
+Run `python3 -B tools/testing/kunit/kunit_tool_test.py` from the tree root.
+Running inside the tool directory added two missing-config errors on the
+baseline. On a fresh copy, the two-file patch passed both the original 74 tests
+and the expanded suite under Python 3.14.6. Independent CLI checks compared the
+project's passing and failing logs by file, implicit stdin and explicit dash,
+including exit codes. JSON matched between file and dash for the passing log.
+Missing paths and directories failed cleanly. Sparse CPU affinity and unknown
+CPU count were simulated. No kernel build or native Linux run was attempted.
+
+**The biggest review gap was attribution.** The workspace exceeded the
+[10,000-file checkpoint limit](../apps/desktop/electron/workbench/checkpoint-store.ts).
+All four tasks fell back to **View uncommitted changes**, combining earlier edits with new
+work and eventually a test-generated `.kunitconfig` missing from the agent's
+summary. During the first task the agent also ran `git stash` and `git stash pop`
+to compare the baseline. Keep live trials in disposable copies. The original
+source matched the baseline on all 86,667 paths, including symlink targets and
+executable bits. The exported patch excludes the generated config.
+
+For the next independent trial, start with unrelated edits in a different
+large project. Check whether a reviewer can identify only the current task's
+changes and whether the agent preserves the existing edits and index. This
+single assisted run establishes neither autonomous completion nor a reason
+to raise capture limits across projects.
 
 ### Direction changes observed with Qwen
 
