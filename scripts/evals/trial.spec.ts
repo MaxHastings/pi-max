@@ -23,7 +23,7 @@ import {
   DEFAULT_SUGGESTION_PROMPTS,
 } from "../../apps/desktop/contracts/suggestion-prompts";
 import { runWorkflow } from "./workflow";
-import { readingList } from "./reading-list.mjs";
+import { readingList, sustainedList } from "./reading-list.mjs";
 import { tasks } from "./tasks.mjs";
 import { score, measure } from "./score.mjs";
 
@@ -117,16 +117,19 @@ async function desktop(
   dir: string,
   candidate?: string,
 ) {
-  const app = await launchDesktop(profile, {
-    agentDir: agent,
-    initialWorkspaces: [cwd],
-    scrubProviderEnv: true,
-    envOverrides: { PI_APP_TEST_MODE: undefined },
-  });
-  try {
+  const launch = () =>
+    launchDesktop(profile, {
+      agentDir: agent,
+      initialWorkspaces: [cwd],
+      scrubProviderEnv: true,
+      envOverrides: { PI_APP_TEST_MODE: undefined },
+    });
+  let app = await launch();
+  async function ready(file: string) {
     await app.focusWindow();
     const page = await app.firstWindow();
     const doctor = await app.electronApp.evaluate(({ app, BrowserWindow }) => ({
+      pid: process.pid,
       path: app.getAppPath(),
       profile: app.getPath("userData"),
       focused: BrowserWindow.getAllWindows()[0]?.isFocused(),
@@ -134,7 +137,7 @@ async function desktop(
       test: process.env.PI_APP_TEST_MODE ?? null,
       hooks: "__PI_APP_TEST_HOOKS" in globalThis,
     }));
-    writeFileSync(join(dir, "doctor.json"), JSON.stringify(doctor));
+    writeFileSync(join(dir, file), JSON.stringify(doctor));
     expect(doctor).toMatchObject({
       path: resolve("apps/desktop"),
       profile,
@@ -142,6 +145,18 @@ async function desktop(
       test: null,
       hooks: false,
     });
+    return page;
+  }
+  try {
+    let page = await ready("doctor.json");
+    async function restart() {
+      const pid = app.electronApp.process().pid;
+      await app.close();
+      app = await launch();
+      page = await ready("restart-doctor.json");
+      expect(app.electronApp.process().pid).not.toBe(pid);
+      return page;
+    }
     if (candidate) {
       await page.keyboard.press(desktopShortcut(","));
       await page
@@ -161,7 +176,14 @@ async function desktop(
     if (config.workflow) {
       const began = Date.now();
       try {
-        const status = await runWorkflow(page, cwd, dir, budget, config.maintainFirst);
+        const status = await runWorkflow(
+          page,
+          cwd,
+          dir,
+          budget,
+          config.maintainFirst,
+          config.tasks[0] === sustainedList.id ? restart : undefined,
+        );
         return { status, elapsed: Date.now() - began };
       } finally {
         if (await page.getByRole("button", { name: "Stop run" }).isVisible())
@@ -195,7 +217,7 @@ async function desktop(
 
 for (let trial = 1; trial <= config.trials; trial++) {
   for (const [index, id] of selected.entries()) {
-    const task = config.workflow ? readingList : tasks.find((t) => t.id === id)!;
+    const task = [readingList, sustainedList, ...tasks].find((t) => t.id === id)!;
     const prompt = config.workflow
       ? ""
       : config.example
@@ -206,7 +228,7 @@ for (let trial = 1; trial <= config.trials; trial++) {
     for (const arm of arms) {
       const candidate = arm === "candidate" ? config.candidate : undefined;
       test(`${id} ${arm} ${trial}`, async () => {
-        test.setTimeout(budget * (config.workflow ? 24 : 1) + 90000);
+        test.setTimeout(budget * (config.workflow ? config.stages.length * 15 : 1) + 90000);
         const dir = join(out!, `${id}-${arm}-${trial}`);
         mkdirSync(dir);
         const profile = mkdtempSync(join(tmpdir(), "pi-eval-profile-"));
@@ -270,6 +292,12 @@ for (let trial = 1; trial <= config.trials; trial++) {
               status = "error";
             }
           }
+          if (
+            config.workflow &&
+            status === "finished" &&
+            entries.filter((e) => e.type === "session").length !== 1
+          )
+            status = "error";
           const result = score(task, cwd, metrics, status);
           status = result.status;
           const row = { id, arm, trial, cwd, elapsed, ...metrics, ...result };

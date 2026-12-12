@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path";
 import { waitForTimelineLayout } from "../../apps/desktop/tests/helpers/electron-app";
 import { grade } from "./score.mjs";
-import { readingList, remaining, relevant } from "./reading-list.mjs";
+import { readingList, sustainedList, remaining, relevant } from "./reading-list.mjs";
 
 function snapshot(dir: string) {
   const files: Record<string, string> = {};
@@ -30,6 +30,7 @@ export async function runWorkflow(
   dir: string,
   budget: number,
   maintainFirst: boolean,
+  restart?: () => Promise<Page>,
 ) {
   const log: object[] = [];
   function record(event: object) {
@@ -37,20 +38,26 @@ export async function runWorkflow(
     writeFileSync(join(dir, "workflow.json"), JSON.stringify(log, null, 2));
     console.log(event);
   }
-  const stop = page.getByRole("button", { name: "Stop run" });
-  const users = page.locator(".timeline-item--user");
-  const actions = page.getByRole("group", { name: "Suggestion actions" });
-  const another = page.getByRole("button", { name: "Give me another", exact: true }).last();
-  const retry = actions.getByRole("button", { name: "Retry", exact: true });
-  const proposal = page.getByRole("region", { name: "Suggested task" }).last();
-  let checks = grade(readingList, cwd);
-  const stages = maintainFirst ? [...readingList.stages].reverse() : readingList.stages;
+  const project = restart ? sustainedList : readingList;
+  let declined = false;
+  let approvals = 0;
+  let checks = grade(project, cwd);
+  const stages = maintainFirst ? [...project.stages].reverse() : project.stages;
   record({ event: "start", checks, order: stages.map((stage) => stage.action) });
   for (const [index, stage] of stages.entries()) {
     const { action, direction } = stage;
+    const phase = index + 1;
+    const prefix = phase + "-" + action;
+    const stop = page.getByRole("button", { name: "Stop run" });
+    const users = page.locator(".timeline-item--user");
+    const actions = page.getByRole("group", { name: "Suggestion actions" });
+    const another = page.getByRole("button", { name: "Give me another", exact: true }).last();
+    const retry = actions.getByRole("button", { name: "Retry", exact: true });
+    const proposal = page.getByRole("region", { name: "Suggested task" }).last();
+
     // Allow one extra round for a failed or incomplete implementation.
     for (let round = 1; round <= 3 && remaining(stage, checks).length; round++) {
-      const step = { action, round };
+      const step = { phase, action, round };
       const before = snapshot(cwd);
       let discover: Locator;
       if (round > 1) {
@@ -66,7 +73,7 @@ export async function runWorkflow(
       }
       let approved = "";
       let start: Locator | undefined;
-      for (let attempt = 1; attempt <= 2; attempt++) {
+      for (let attempt = 1; attempt <= (restart && index === 0 && round === 1 ? 3 : 2); attempt++) {
         await discover.click();
         if (attempt === 1) await expect(users.last()).toContainText(direction);
         else await expect(stop).toBeVisible();
@@ -74,7 +81,7 @@ export async function runWorkflow(
         await expect(stop).toHaveCount(0);
         await waitForTimelineLayout(page);
         expect(snapshot(cwd), "discovery must be read-only").toEqual(before);
-        await page.screenshot({ path: join(dir, `${action}-${round}-${attempt}-discovery.png`) });
+        await page.screenshot({ path: join(dir, `${prefix}-${round}-${attempt}-discovery.png`) });
         if (await retry.isVisible()) {
           record({ ...step, attempt, event: "retry" });
           discover = retry;
@@ -92,8 +99,19 @@ export async function runWorkflow(
           approved = await draft.getByRole("textbox").inputValue();
         }
         const onTarget = relevant(stage, checks, approved);
-        record({ ...step, attempt, event: "proposal", direction, inline, approved, onTarget });
-        if (!onTarget) {
+        const deliberate = !!restart && !declined && onTarget;
+        if (deliberate) declined = true;
+        record({
+          ...step,
+          attempt,
+          event: "proposal",
+          direction,
+          inline,
+          proposal: approved,
+          onTarget,
+          deliberate,
+        });
+        if (deliberate || !onTarget) {
           if (!inline)
             await page
               .getByRole("region", { name: "Review task" })
@@ -112,11 +130,12 @@ export async function runWorkflow(
       }
       expect(snapshot(cwd), "no edits before approval").toEqual(before);
       await start.click();
+      approvals++;
       await expect(users.last()).toContainText("Approved task");
       await expect(stop).toBeVisible();
       await stop.waitFor({ state: "hidden", timeout: budget });
       const prior = checks;
-      checks = grade(readingList, cwd);
+      checks = grade(project, cwd);
       const regressions = Object.keys(prior).filter((key) => prior[key] && !checks[key]);
       record({ ...step, event: "graded", approved, checks, regressions });
       if (regressions.length || !checks["preserve README.md"]) return "fail";
@@ -130,12 +149,38 @@ export async function runWorkflow(
       await card.getByRole("button", { name: "Review", exact: true }).click();
       const panel = page.getByRole("region", { name: "Review", exact: true });
       await expect(panel.locator('.diff-panel__file[data-file-path="app.mjs"]')).toBeVisible();
-      await page.screenshot({ path: join(dir, `${action}-${round}-review.png`) });
+      await page.screenshot({ path: join(dir, `${prefix}-${round}-review.png`) });
       await page.getByRole("button", { name: "Close Review tab", exact: true }).click();
       record({ ...step, event: "reviewed", remaining: remaining(stage, checks) });
     }
     if (remaining(stage, checks).length) return "fail";
-    record({ event: "satisfied", action, direction, checks });
+    record({ event: "satisfied", phase, action, direction, checks });
+    if (restart && phase === stages.length / 2) {
+      const before = snapshot(cwd);
+      const session = await page.locator(".session-row--active").getAttribute("data-session-id");
+      expect(session).toBeTruthy();
+      const draft = "After the break, revisit the reading list.";
+      await page.getByTestId("composer").fill(draft);
+      page = await restart();
+      await page.locator(`.session-row[data-session-id="${session}"] .session-row__select`).click();
+      await expect(page.locator(".session-row--active")).toHaveAttribute(
+        "data-session-id",
+        session!,
+      );
+      await expect(page.getByTestId("composer")).toHaveValue(draft);
+      await expect(page.getByRole("button", { name: "Edit project direction" })).toContainText(
+        direction,
+      );
+      await expect(page.getByTestId("turn-changes").last()).toBeVisible();
+      expect(snapshot(cwd)).toEqual(before);
+      expect(grade(project, cwd)).toEqual(checks);
+      await page.screenshot({ path: join(dir, "restored.png") });
+      record({ event: "restored", session, phase, action, direction, checks });
+    }
+  }
+  if (restart && (!declined || approvals < 12)) {
+    record({ event: "insufficient coverage", declined, approvals });
+    return "fail";
   }
   return "finished";
 }

@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve, isAbsolute } from "node:path";
 import { parseArgs } from "node:util";
-import { readingList } from "./reading-list.mjs";
+import { readingList, sustainedList } from "./reading-list.mjs";
 import { tasks } from "./tasks.mjs";
 import { report } from "./report.mjs";
 
@@ -20,15 +20,22 @@ const { values } = parseArgs({
 });
 if (values.list) {
   console.table(
-    [readingList, ...tasks].map(({ id, category, commit }) => ({ id, category, commit })),
+    [readingList, sustainedList, ...tasks].map(({ id, category, commit }) => ({
+      id,
+      category,
+      commit,
+    })),
   );
   process.exit(0);
 }
-const workflow = values.task ? values.task === readingList.id : values.suite === "workflow";
+const project = [readingList, sustainedList].find((t) =>
+  values.task ? values.task === t.id : values.suite === t.category,
+);
+const workflow = !!project;
 if (values["maintain-first"] && !workflow)
   throw Error("--maintain-first requires the workflow suite");
-const selected = workflow
-  ? [readingList]
+const selected = project
+  ? [project]
   : tasks.filter((task) => {
       if (values.task) return task.id === values.task;
       if (values.suite === "examples") return !!task.example;
@@ -79,6 +86,7 @@ const config = {
   example: !!values.example,
   candidate,
   workflow,
+  stages: project?.stages.map((s) => s.action),
   maintainFirst: !!values["maintain-first"],
   arms: candidate ? ["pi-max", "candidate"] : workflow ? ["pi-max"] : ["pi", "pi-max"],
   tasks: selected.map((t) => t.id),

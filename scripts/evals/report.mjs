@@ -25,17 +25,21 @@ export function report(dir) {
         if (config.workflow) {
           const path = join(folder, "workflow.json");
           const events = existsSync(path) ? read(path) : [];
-          const order = config.maintainFirst ? ["Maintain", "Build"] : ["Build", "Maintain"];
-          for (const action of order) {
-            const steps = events.filter((e) => e.action === action);
+          const order = [...(config.stages ?? ["Build", "Maintain"])];
+          if (config.maintainFirst) order.reverse();
+          for (const [index, action] of order.entries()) {
+            const steps = events.filter((e) =>
+              e.phase === undefined ? e.action === action : e.phase === index + 1,
+            );
             const graded = steps.filter((e) => e.event === "graded");
             directions.push({
               id,
               arm,
               trial,
+              phase: index + 1,
               action,
               proposals: steps.filter((e) => e.event === "proposal").length,
-              declined: steps.filter((e) => e.onTarget === false).length,
+              declined: steps.filter((e) => e.onTarget === false || e.deliberate).length,
               graded: graded.length,
               reviewed: steps.filter((e) => e.event === "reviewed").length,
               regressions: graded.flatMap((e) => e.regressions).length,
