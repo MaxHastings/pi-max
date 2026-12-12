@@ -2,13 +2,15 @@
 
 On December 12, 2026, we drove Max Pi at `264a7c63` through real Electron controls with live `strata-ista:qwen4-35b-a3b-gsq-rco-iq3_xxs` on low thinking. The model worked in full, disposable project copies. Codex acted as the engineer, supplied directions, evaluated proposals, edited approvals where necessary and fed back failures found independently. The harness stayed fixed.
 
+After the [change to checkpoint capture](#follow-up-after-changing-capture), all five follow-up approvals had working turn reviews.
+
 ## What broke at scale
 
 Task-specific **Review** and **Request fix** were unavailable on all seven Linux and CPython approvals. Max Pi correctly warned that the diff was unavailable. Opening **View uncommitted changes** showed the unrelated README and meeting notes beside the agent's work. Reconstructing the patch required independent records.
 
 The [checkpoint store](../apps/desktop/electron/workbench/checkpoint-store.ts) bounds capture at 10,000 paths, 64 MiB overall and 16 MiB per file. Linux exceeded the path limit. CPython fit the path count but exceeded the total byte budget. These are two different reasons why small changes can lose their review in a large checkout.
 
-The next experiment should measure whether an engineer can identify exactly what changed after each approval and request a correction without including their own edits. Use the same real trees with staged and unstaged edits in a file the agent also touches, an unrelated untracked file, and a separate writer during the task. Compare the visible review to an independent before/after record. Include shell-generated changes and renames. If provenance is uncertain, label the scope explicitly. Keep the resource limits in place while testing alternatives.
+The proposed follow-up was to measure whether an engineer can identify exactly what changed after each approval and request a correction without including their own edits. Use the same real trees with staged and unstaged edits in a file the agent also touches, an unrelated untracked file, and a separate writer during the task. Compare the visible review to an independent before/after record. Include shell-generated changes and renames. If provenance is uncertain, label the scope explicitly. Keep the resource limits in place while testing alternatives.
 
 | Full checkout                         | Tracked paths | Approved runs | Active time | Tool results | Flagged errors | Exact repeats |   Task Review |
 | ------------------------------------- | ------------: | ------------: | ----------: | -----------: | -------------: | ------------: | ------------: |
@@ -81,3 +83,23 @@ Only 7.5 seconds were attributed to tools by the trace. That leaves most of this
 This smaller task also showed redundant verification. The agent invoked the TypeScript compiler twice during test creation and three times on the first fix with different shell pipelines. On the second fix the operator explicitly took ownership of all verification, including TypeScript. The agent skipped those calls. The tasks differed, so their timings cannot establish whether that instruction saved time.
 
 The revised test passed desktop typechecking in a built copy. Under real Electron with a scripted provider, the existing switching test passed and three restart tests failed at the missing Task editor. Those were the agent's revised test and two independently written checks covering switching away before quitting and quitting immediately after typing. None reached the later assertions for Start or Cancel. The original recovery feature remains unresolved.
+
+## Follow-up after changing capture
+
+We repeated the review workflow with the same Qwen model and two new full checkouts. Each started with the candidate from the earlier trial, the two README edits and unrelated untracked notes. We verified the visible **Selected Turn** list and compared the stored Git object IDs on both sides with separate working-tree diffs. Five out of five approvals offered **Review** and **Request fix**. All changed file lists and object IDs matched. The original staged diffs, HEADs, README contents and notes remained intact.
+
+| Approval                                                            | Scope shown in Review           |   Before |  After |
+| ------------------------------------------------------------------- | ------------------------------- | -------: | -----: |
+| Linux Maintain, simplify Kbuild dispatch                            | Root Makefile                   |   505 ms | 705 ms |
+| Linux Request fix, revise naming and comments                       | Root Makefile                   |   518 ms | 629 ms |
+| CPython Build, restore loader properties                            | Loader CLI and program tests    | 1,252 ms | 265 ms |
+| CPython Request fix, roll back a partially applied filter           | Loader CLI and program tests    |   158 ms | 263 ms |
+| CPython Maintain, explain directly named methods in a fresh profile | Only the unittest documentation |   167 ms | 280 ms |
+
+Times measure checkpoint capture alone. The first four approvals used the initial implementation for large checkouts. A CPython discovery capture hit the two-second timeout while the repository checks were running. The background retry still tried to capture the full tree. We changed it to use the same bounded strategy as a turn. A deterministic cancellation test verified inventory reuse, and the fresh profile captured discovery in 1,305 ms before and 192 ms after. That run did not reproduce the timeout. Cold captures can still miss their deadline.
+
+For both Linux versions we ran out-of-tree arm64 defconfig, olddefconfig and the JSON target with GNU Make 4.4.1. The rebase report matched the earlier output byte for byte and preserved its input. The first CPython patch passed 1,110 tests but left an inclusion filter behind when installing the exclusion raised. We submitted that reproduction through **Request fix**. The compiled suite then ran 1,111 tests with two skipped, and the independent repeated-run, property, exception and partial-assignment checks passed.
+
+In separate full-checkout tests we opened a second interval mid-turn and changed a notes file from a shell process. The outer interval included both edits, the inner one only the notes. Both carried overlap warnings after maintenance and reload. A turn is a time interval. Concurrent writes can still appear in the review.
+
+The [capture design](architecture.md#review-and-captured-turns) retains the original time, path and byte limits. A changed index, unsupported conversions, or too many changed bytes can still prevent an exact comparison. These trials show recovery on two project shapes. They do not measure general reliability or explain how much model time could be saved.
