@@ -155,6 +155,8 @@ function turnChangeCardPositions(
   for (const turn of turnChanges) {
     let index = lastIndex.get(turn);
     if (index === undefined) continue;
+    // A failed snapshot alone says nothing about edits. Keep discovery and ordinary chat quiet.
+    if (turn.captureIssue && !tasks.has(turn)) continue;
     while (index + 1 < transcript.length && !startsAnotherTurn(transcript[index + 1], turn)) {
       index += 1;
     }

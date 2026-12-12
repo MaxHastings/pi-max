@@ -95,6 +95,8 @@ export interface TurnChangedFile {
 
 /** What one captured agent turn changed, anchored to that turn's transcript entries. */
 export interface TurnChangeSummary {
+  /** An incomplete capture has no attributable files. Only a live checkout review is possible. */
+  readonly captureIssue?: "limit" | "interrupted";
   readonly checkpointId: string;
   readonly checkoutId: string;
   readonly entryIds: readonly string[];

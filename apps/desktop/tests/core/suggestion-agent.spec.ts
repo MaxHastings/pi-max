@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
@@ -15,6 +15,7 @@ import {
   makeGitWorkspace,
   makeUserDataDir,
   openNewThreadSurface,
+  reviewScopeButton,
   selectSession,
   selectSidePanel,
   waitForTimelineLayout,
@@ -1184,6 +1185,40 @@ test("message-scoped discovery stays with its thread and Stop cancels its real r
     expect(retried.toolNames).not.toContain("write");
   } finally {
     held.open();
+    await app.close();
+    await server.close();
+  }
+});
+
+test("an oversized checkout offers live Git changes after approval without claiming an exact diff", async ({}, info) => {
+  const { server, launch, file } = await setup((request) =>
+    request.messages.at(-1)?.role === "tool"
+      ? { text: "Updated feature.ts." }
+      : { tool: "write", args: { path: "feature.ts", content: "export const feature = false;\n" } },
+  );
+  const unrelated = join(file, "..", "existing.bin");
+  await writeFile(unrelated, "");
+  await truncate(unrelated, 17 * 1024 * 1024);
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Create task", exact: true }).click();
+    await page.getByRole("textbox", { name: "Task", exact: true }).fill("Turn off the feature.");
+    await page.getByRole("button", { name: "Start task" }).click();
+    await expect(page.getByText("Updated feature.ts.", { exact: true })).toBeVisible();
+    const fallback = page.getByRole("region", { name: "Task diff unavailable" });
+    await expect(fallback).toContainText("capture limit");
+    await expect(fallback).toContainText("other work");
+    await expect(page.getByTestId("turn-changes")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Request fix" })).toHaveCount(0);
+    await waitForTimelineLayout(page);
+    await page.screenshot({ path: info.outputPath("capture-limit.png") });
+    await fallback.getByRole("button", { name: "View uncommitted changes" }).click();
+    await expect(reviewScopeButton(page)).toHaveText("Uncommitted");
+    await expect(page.locator('.diff-panel__file[data-file-path="feature.ts"]')).toBeVisible();
+    await expect(page.locator('.diff-panel__file[data-file-path="existing.bin"]')).toBeVisible();
+  } finally {
     await app.close();
     await server.close();
   }

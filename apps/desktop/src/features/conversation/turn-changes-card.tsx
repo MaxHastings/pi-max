@@ -5,7 +5,7 @@ import { FileDiffIcon } from "../../ui/icons";
 
 const COLLAPSED_FILE_COUNT = 5;
 
-export type OpenTurnChange = (turn: TurnChangeSummary, path: string) => void;
+export type OpenTurnChange = (turn: TurnChangeSummary, path: string | null) => void;
 
 /** The files one agent turn changed; each row opens that file's diff in the Changes panel. */
 export function TurnChangesCard({
@@ -20,6 +20,31 @@ export function TurnChangesCard({
   const open = useContext(MessageSuggestionActionContext);
   const [expanded, setExpanded] = useState(false);
   const listRef = useRef<HTMLUListElement | null>(null);
+  if (turn.captureIssue) {
+    return (
+      <section className="turn-changes" aria-label="Task diff unavailable">
+        <div className="turn-changes__header">
+          <div className="turn-changes__summary">
+            <span className="turn-changes__title">
+              {turn.captureIssue === "limit"
+                ? "Task diff unavailable · Project exceeds the capture limit"
+                : "Task diff unavailable · Capture interrupted"}
+            </span>
+            <span>Current Git changes may include other work.</span>
+          </div>
+          {onOpen && (
+            <button
+              type="button"
+              className="turn-changes__review"
+              onClick={() => onOpen(turn, null)}
+            >
+              View uncommitted changes
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  }
   const { files } = turn;
   const hidden = expanded ? 0 : Math.max(0, files.length - COLLAPSED_FILE_COUNT);
   const shown = hidden ? files.slice(0, COLLAPSED_FILE_COUNT) : files;

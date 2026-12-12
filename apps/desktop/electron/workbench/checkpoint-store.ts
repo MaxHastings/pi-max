@@ -15,7 +15,7 @@ import {
 } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { SessionRef, TurnCaptureBoundary } from "@pi-gui/session-driver";
-import type { ReviewCoverage, ReviewIssue } from "../../contracts/review";
+import type { ReviewCoverage, ReviewIssue, TurnChangeSummary } from "../../contracts/review";
 import { readJsonWithBackup, writeFileAtomicQueued } from "../persistence/atomic-file-write";
 import { isolatedGitEnvironment } from "../platform/files/git-environment";
 
@@ -140,10 +140,16 @@ export interface ResolvedTurnCheckpoint {
   readonly coverage: ReviewCoverage;
 }
 
-export interface ListedTurnCheckpoint extends ResolvedTurnCheckpoint {
-  /** Transcript entries of the turn, so a view can place it in the conversation. */
-  readonly entryIds: readonly string[];
-}
+export type ListedTurnCheckpoint = Pick<TurnChangeSummary, "entryIds"> &
+  (
+    | ResolvedTurnCheckpoint
+    | {
+        readonly state: "unavailable";
+        readonly checkpointId: string;
+        readonly checkoutId: string;
+        readonly captureIssue: NonNullable<TurnChangeSummary["captureIssue"]>;
+      }
+  );
 
 /** Owns immutable snapshot objects and small interval metadata, never the user's Git state. */
 export class TurnCheckpointStore {
@@ -388,18 +394,34 @@ export class TurnCheckpointStore {
     return resolveRecord(this.repositoryPath, record);
   }
 
-  /** Every finished turn of a task whose before and after captures are both usable. */
+  /** Finished turns with a diff or a capture limit the timeline can explain. */
   async listTurns(target: SessionRef): Promise<readonly ListedTurnCheckpoint[]> {
     const records = await this.list(target);
-    return records.flatMap((record) => {
+    return records.flatMap<ListedTurnCheckpoint>((record) => {
+      if (record.outcome === "open") return [];
       const resolved = resolveRecord(this.repositoryPath, record);
-      if (resolved.state !== "available") return [];
       const entryIds = [
-        ...record.userEntryIds,
-        ...record.assistantEntryIds,
-        ...(record.lastEntryId ? [record.lastEntryId] : []),
+        ...new Set([
+          ...record.userEntryIds,
+          ...record.assistantEntryIds,
+          ...(record.lastEntryId ? [record.lastEntryId] : []),
+        ]),
       ];
-      return [{ ...resolved, entryIds: [...new Set(entryIds)] }];
+      if (resolved.state === "available") return [{ ...resolved, entryIds }];
+      const failures = [record.before, record.after].flatMap((capture) =>
+        capture?.state === "unavailable" ? [capture.code] : [],
+      );
+      const limited = failures.some((code) => code === "file-limit" || code === "byte-limit");
+      if (!limited && !failures.includes("capture-aborted")) return [];
+      return [
+        {
+          state: "unavailable",
+          checkpointId: record.checkpointId,
+          checkoutId: record.checkoutId,
+          entryIds,
+          captureIssue: limited ? "limit" : "interrupted",
+        },
+      ];
     });
   }
 

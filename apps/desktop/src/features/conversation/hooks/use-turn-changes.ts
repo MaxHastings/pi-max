@@ -43,11 +43,13 @@ export function useTurnChanges({
     };
   }, [api, target, running]);
 
-  const openTurnChange = useCallback((turn: TurnChangeSummary, path: string) => {
+  const openTurnChange = useCallback((turn: TurnChangeSummary, path: string | null) => {
     workbenchRef.current.setChanges({
       workspaceId: turn.checkoutId,
       selectedPath: path,
-      scope: { kind: "turn", checkpointId: turn.checkpointId },
+      scope: turn.captureIssue
+        ? { kind: "uncommitted" }
+        : { kind: "turn", checkpointId: turn.checkpointId },
     });
     workbenchRef.current.openTool({ kind: "changes" });
   }, []);

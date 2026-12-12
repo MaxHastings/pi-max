@@ -68,6 +68,33 @@ test("each turn's card follows that turn's last rows and precedes the next promp
   ]);
 });
 
+test("a capture interruption is only shown for approved work", () => {
+  const rows = buildDisplayTimelineItems(
+    [
+      message("discovery", "user"),
+      message("idea", "assistant"),
+      {
+        ...message("approve", "user"),
+        messageTag: "pi-gui.task.start",
+        text: "Start\n\nApproved task\n\nKeep my notes.",
+      },
+      message("result", "assistant"),
+      message("chat", "user"),
+      message("reply", "assistant"),
+    ],
+    {
+      turnChanges: ["idea", "result", "reply"].map((id) => ({
+        ...turn(id, [id]),
+        files: [],
+        captureIssue: "interrupted",
+      })),
+    },
+  );
+  expect(rows.filter((row) => row.kind === "turn-changes").map((row) => row.id)).toEqual([
+    "turn-changes:result",
+  ]);
+});
+
 test("a live approval follows its persisted reply without leaking into the next turn", () => {
   const task = {
     kind: "message",
