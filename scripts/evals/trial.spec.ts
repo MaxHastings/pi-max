@@ -12,11 +12,17 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve, isAbsolute } from "node:path";
 import {
+  desktopShortcut,
   launchDesktop,
   openNewThreadSurface,
   initGitRepo,
   commitAllInGitRepo,
 } from "../../apps/desktop/tests/helpers/electron-app";
+import {
+  approvedTask,
+  DEFAULT_SUGGESTION_PROMPTS,
+} from "../../apps/desktop/contracts/suggestion-prompts";
+import { armsFor } from "./report.mjs";
 import { tasks } from "./tasks.mjs";
 import { score, measure } from "./score.mjs";
 
@@ -102,7 +108,14 @@ async function stock(cwd: string, agent: string, prompt: string) {
   });
 }
 
-async function desktop(cwd: string, agent: string, profile: string, prompt: string, dir: string) {
+async function desktop(
+  cwd: string,
+  agent: string,
+  profile: string,
+  prompt: string,
+  dir: string,
+  candidate?: string,
+) {
   const app = await launchDesktop(profile, {
     agentDir: agent,
     initialWorkspaces: [cwd],
@@ -128,6 +141,21 @@ async function desktop(cwd: string, agent: string, profile: string, prompt: stri
       test: null,
       hooks: false,
     });
+    if (candidate) {
+      await page.keyboard.press(desktopShortcut(","));
+      await page
+        .getByRole("navigation", { name: "Settings sections" })
+        .getByRole("button", { name: "Prompts", exact: true })
+        .click();
+      await page.getByLabel("Action", { exact: true }).selectOption({ label: "Start task" });
+      const editor = page.getByRole("textbox", { name: / prompt$/ });
+      await expect(editor).toHaveValue(DEFAULT_SUGGESTION_PROMPTS.start);
+      await editor.fill(candidate);
+      const save = page.getByRole("button", { name: "Save prompts" });
+      await save.click();
+      await expect(save).toBeDisabled();
+      await page.getByRole("button", { name: "Back to app" }).click();
+    }
     await openNewThreadSurface(page);
     await page.getByRole("button", { name: "Create task", exact: true }).click();
     await page.getByRole("textbox", { name: "Task", exact: true }).fill(prompt);
@@ -157,9 +185,10 @@ for (let trial = 1; trial <= config.trials; trial++) {
   for (const [index, id] of selected.entries()) {
     const task = tasks.find((t) => t.id === id)!;
     const prompt = config.example ? task.prompt + " " + task.example : task.prompt;
-    const arms = ["pi", "pi-max"];
+    const arms = armsFor(config);
     if ((trial + index) % 2 === 0) arms.reverse();
     for (const arm of arms) {
+      const candidate = arm === "candidate" ? config.candidate : undefined;
       test(`${id} ${arm} ${trial}`, async () => {
         test.setTimeout(budget + 90000);
         const dir = join(out!, `${id}-${arm}-${trial}`);
@@ -182,7 +211,7 @@ for (let trial = 1; trial <= config.trials; trial++) {
             status = await stock(cwd, agent, prompt);
             elapsed = Date.now() - start;
           } else {
-            ({ status, elapsed } = await desktop(cwd, agent, profile, prompt, dir));
+            ({ status, elapsed } = await desktop(cwd, agent, profile, prompt, dir, candidate));
           }
         } catch (error) {
           status = "error";
@@ -204,6 +233,14 @@ for (let trial = 1; trial <= config.trials; trial++) {
             { mode: 0o600 },
           );
           const metrics = measure(entries, provider, model, thinking);
+          if (arm !== "pi" && status === "finished") {
+            const expected = approvedTask(candidate ?? DEFAULT_SUGGESTION_PROMPTS.start, prompt);
+            const first = entries.find((e) => e.type === "message" && e.message.role === "user");
+            if (first?.message.content[0]?.text !== expected) {
+              console.error("Start task message did not match the assigned prompt");
+              status = "error";
+            }
+          }
           const result = score(task, cwd, metrics, status);
           status = result.status;
           const row = { id, arm, trial, cwd, elapsed, ...metrics, ...result };

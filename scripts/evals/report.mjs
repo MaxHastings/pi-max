@@ -1,20 +1,25 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+export function armsFor(config) {
+  return config.candidate ? ["pi-max", "candidate"] : ["pi", "pi-max"];
+}
+
 export function report(dir) {
   const read = (file) => JSON.parse(readFileSync(file, "utf8"));
   const config = read(join(dir, "config.json"));
   const rows = [];
+  const arms = armsFor(config);
   for (let trial = 1; trial <= config.trials; trial++) {
     for (const id of config.tasks) {
-      for (const arm of ["pi", "pi-max"]) {
+      for (const arm of arms) {
         const file = join(dir, `${id}-${arm}-${trial}`, "result.json");
         const row = existsSync(file) ? read(file) : { id, trial, arm, status: "missing" };
         rows.push(row);
       }
     }
   }
-  const summary = ["pi", "pi-max"].map((arm) => {
+  const summary = arms.map((arm) => {
     const runs = rows.filter((r) => r.arm === arm);
     const count = (status) => runs.filter((r) => r.status === status).length;
     const sum = (key) => runs.reduce((s, r) => s + (r[key] ?? 0), 0);

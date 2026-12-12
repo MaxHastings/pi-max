@@ -12,6 +12,7 @@ const { values } = parseArgs({
     trials: { type: "string", default: "1" },
     seconds: { type: "string", default: "120" },
     example: { type: "boolean" },
+    candidate: { type: "string" },
     list: { type: "boolean" },
   },
 });
@@ -31,6 +32,9 @@ const selected = tasks.filter((task) => {
 if (!selected.length) throw Error("Unknown task or suite. See pnpm eval:run --list");
 if (values.example && selected.some((t) => !t.example))
   throw Error("Use --example with --suite examples");
+const candidate =
+  values.candidate === undefined ? undefined : readFileSync(values.candidate, "utf8").trim();
+if (candidate === "") throw Error("Candidate Start task prompt is empty");
 const trials = Number(values.trials);
 const seconds = Number(values.seconds);
 if (!Number.isSafeInteger(trials) || trials < 1 || !Number.isSafeInteger(seconds) || seconds < 1)
@@ -60,6 +64,7 @@ const config = {
   trials,
   seconds,
   example: !!values.example,
+  candidate,
   tasks: selected.map((t) => t.id),
   commit: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
   node: process.version,
