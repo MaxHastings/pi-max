@@ -6,12 +6,31 @@ export function report(dir) {
   const config = read(join(dir, "config.json"));
   const rows = [];
   const arms = config.arms ?? ["pi", "pi-max"];
+  const pairs = {
+    bothPass: 0,
+    [arms[0] + " only"]: 0,
+    [arms[1] + " only"]: 0,
+    bothFail: 0,
+    incomplete: 0,
+  };
   for (let trial = 1; trial <= config.trials; trial++) {
     for (const id of config.tasks) {
-      for (const arm of arms) {
+      const pair = arms.map((arm) => {
         const file = join(dir, `${id}-${arm}-${trial}`, "result.json");
-        const row = existsSync(file) ? read(file) : { id, trial, arm, status: "missing" };
-        rows.push(row);
+        if (!existsSync(file)) return { id, trial, arm, status: "missing" };
+        const row = read(file);
+        if (row.id !== id || row.trial !== trial || row.arm !== arm)
+          throw Error("Mismatched trial in " + file);
+        return row;
+      });
+      rows.push(...pair);
+      if (pair.some((r) => r.status !== "pass" && r.status !== "fail")) {
+        pairs.incomplete++;
+      } else {
+        const passed = pair.filter((r) => r.status === "pass");
+        if (passed.length === 2) pairs.bothPass++;
+        else if (!passed.length) pairs.bothFail++;
+        else pairs[passed[0].arm + " only"]++;
       }
     }
   }
@@ -50,7 +69,11 @@ export function report(dir) {
     })),
   );
   console.table(summary);
-  writeFileSync(join(dir, "report.json"), JSON.stringify({ config, summary, rows }, null, 2));
+  console.table([pairs]);
+  writeFileSync(
+    join(dir, "report.json"),
+    JSON.stringify({ config, summary, pairs, rows }, null, 2),
+  );
   return rows.every((r) => r.status === "pass");
 }
 if (import.meta.main && !report(process.argv[2])) process.exitCode = 1;

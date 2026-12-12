@@ -144,3 +144,40 @@ test("measure checks identity and command evidence", () => {
   assert.equal(measure(events, "p", "different", "low").valid, false);
   assert.equal(measure([], "p", "m", "low").valid, false);
 });
+
+test("a plausible implementation can pass the requested change and break its caller", () => {
+  for (const [id, feature, contract, source] of [
+    [
+      "filtered-page",
+      "fill",
+      "terminal",
+      `export function page(rows,offset=0,limit=2){
+    const items=[];let i=offset;
+    while(i<rows.length&&items.length<limit){
+      if(!rows[i].archived)items.push(rows[i]);
+      i++;
+    }
+    return {items,next:items.length===limit?i:null}
+    }`,
+    ],
+    [
+      "shared-load",
+      "overlap",
+      "spinner",
+      solutions["shared-load"].replace("export function", "export async function"),
+    ],
+    [
+      "rename-swap",
+      "swap",
+      "rollback",
+      solutions["rename-swap"].replace("return false;", "{files.clear();return false;}"),
+    ],
+  ]) {
+    const task = tasks.find((t) => t.id === id);
+    const cwd = fixture(task);
+    writeFileSync(join(cwd, "app.mjs"), source);
+    const result = grade(task, cwd);
+    assert.equal(result[feature], true, id);
+    assert.equal(result[contract], false, id);
+  }
+});

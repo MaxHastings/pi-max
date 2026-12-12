@@ -30,3 +30,44 @@ test("an incomplete comparison keeps all planned trials and separates errors fro
     ],
   );
 });
+
+test("compares the same task and trial across desktop prompts, excluding incomplete pairs", (t) => {
+  t.mock.method(console, "table", () => {});
+  const dir = mkdtempSync(join(tmpdir(), "eval-pairs-"));
+  const arms = ["pi-max", "candidate"];
+  const trials = [
+    ["pass", "pass"],
+    ["fail", "pass"],
+    ["pass", "fail"],
+    ["fail", "fail"],
+    ["timeout", "pass"],
+    ["pass", "error"],
+  ];
+  writeFileSync(
+    join(dir, "config.json"),
+    JSON.stringify({ tasks: ["a"], trials: trials.length, arms }),
+  );
+  for (const [i, statuses] of trials.entries()) {
+    for (const [j, arm] of arms.entries()) {
+      const folder = join(dir, `a-${arm}-${i + 1}`);
+      mkdirSync(folder);
+      writeFileSync(
+        join(folder, "result.json"),
+        JSON.stringify({ id: "a", arm, trial: i + 1, status: statuses[j] }),
+      );
+    }
+  }
+  assert.equal(report(dir), false);
+  const { pairs, summary } = JSON.parse(readFileSync(join(dir, "report.json"), "utf8"));
+  assert.deepEqual(
+    summary.map((r) => r.arm),
+    arms,
+  );
+  assert.deepEqual(pairs, {
+    bothPass: 1,
+    "pi-max only": 1,
+    "candidate only": 1,
+    bothFail: 1,
+    incomplete: 2,
+  });
+});
