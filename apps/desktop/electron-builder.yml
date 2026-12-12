@@ -23,6 +23,37 @@ files:
     filter:
       - "**/*"
 
+  # Preserve the versions that pnpm installs below these consumers. The
+  # collector otherwise omits them or resolves a different major at the root.
+  - from: ../../node_modules/@mistralai/mistralai/node_modules/ws
+    to: node_modules/@mistralai/mistralai/node_modules/ws
+    filter: ["**/*"]
+  - from: ../../node_modules/proxy-agent/node_modules/lru-cache
+    to: node_modules/proxy-agent/node_modules/lru-cache
+    filter: ["**/*"]
+  - from: ../../node_modules/get-uri/node_modules/data-uri-to-buffer
+    to: node_modules/get-uri/node_modules/data-uri-to-buffer
+    filter: ["**/*"]
+  - from: ../../node_modules/parse5-htmlparser2-tree-adapter/node_modules/parse5
+    to: node_modules/parse5-htmlparser2-tree-adapter/node_modules/parse5
+    filter: ["**/*"]
+  - from: ../../node_modules/mdast-util-find-and-replace/node_modules/escape-string-regexp
+    to: node_modules/mdast-util-find-and-replace/node_modules/escape-string-regexp
+    filter: ["**/*"]
+  - from: ../../node_modules/parse-entities/node_modules/@types/unist
+    to: node_modules/parse-entities/node_modules/@types/unist
+    filter: ["**/*"]
+  # The collector places strip-ansi 6 under each CLI consumer. The root is v7.
+  - from: ../../node_modules/strip-ansi/node_modules/ansi-regex
+    to: node_modules/cliui/node_modules/strip-ansi/node_modules/ansi-regex
+    filter: ["**/*"]
+  - from: ../../node_modules/strip-ansi/node_modules/ansi-regex
+    to: node_modules/string-width/node_modules/strip-ansi/node_modules/ansi-regex
+    filter: ["**/*"]
+  - from: ../../node_modules/strip-ansi/node_modules/ansi-regex
+    to: node_modules/wrap-ansi/node_modules/strip-ansi/node_modules/ansi-regex
+    filter: ["**/*"]
+
 extraResources:
   - from: resources/pi-max.png
     to: icon.png
