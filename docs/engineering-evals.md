@@ -115,6 +115,43 @@ are observations on two small packages, with different tasks and approval
 wording. They cannot establish a change in average cost or accuracy. Review
 the actual tools and changes even when every tool reports success.
 
+### Preserving unfinished work across approvals
+
+On December 12, 2026 we repeated the pend trial with the [task write checks](architecture.md#build-and-maintain-conversation-turns)
+and two edits in the file the agent needed to change. In a private copy of
+pend 1.2.0 we staged a test name change in `test.js`, renamed a second test
+without staging it and left an untracked draft. All five original tests passed.
+
+One live macOS Electron thread used Qwen `qwen4-35b-a3b-gsq-rco-iq3_xxs` on
+low thinking. The window was visible without native focus. Discovery left
+the checkout unchanged each time. The evaluator approved the first proposal
+as written and refined the other three before starting them.
+
+| Action                                         | Selected Turn in Review | Independent check                                                            |
+| ---------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------- |
+| Maintain error handling                        | `test.js` +16           | Six tests passed, including a failure before wait registration.              |
+| Maintain again                                 | `test.js` +28           | Seven tests passed. The new test registers wait before either job completes. |
+| Switch direction and Build a usage example     | `README.md` +44         | The extracted example printed the documented output.                         |
+| Maintain the example under a concurrency limit | `README.md` +22 −6      | Setting the limit to one reversed the first two events as documented.        |
+
+We checked the new tests against two separate copies with deliberate faults.
+The first test failed when an immediate wait lost the error. The second failed
+when a listener received a new error object with the same message.
+
+The staged diff and draft matched byte for byte. Both test name edits survived
+and the final two tasks left `test.js` unchanged. A race in the external test
+script interrupted the second Review action. After switching to atomic command
+file writes we reopened the same thread and verified that turn's diff.
+The last README edit still pointed to the example “above” when it appeared
+below. Passing tests and preserving the checkout did not establish prose quality.
+
+The [scripted Electron regression](../apps/desktop/tests/core/suggestion-agent.spec.ts)
+exercises failures deliberately. It attempts whole-file writes, a metadata
+write and, on macOS, staging and shell redirections. A focused edit then
+succeeds and Review reports one line added and one removed. The live trial
+shows normal iteration with these restrictions. It cannot establish how
+often a model will recover from a refusal.
+
 ### Field trial with Pi-Max maintaining itself
 
 On December 12, 2026 we used Pi-Max at `c2b60540` on a private clone of that

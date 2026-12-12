@@ -49,10 +49,13 @@ how to try it and what remains unverified.
    first approval also names a Build or Maintain thread that still has its original label.
    The default instruction asks Pi to preserve unrelated work and the Git index,
    check the requested behavior and one nearby case, then report the results.
-   The built-in file editing tools check that writes stay in the checkout. On macOS,
-   the task's Bash commands can write to the checkout and a private temporary
-   directory available through `$TMPDIR`. Redirect external build caches there
-   if needed. Ordinary chat, extensions and shells on other platforms have
+   At approval, Pi checks Git for staged, unstaged and non-ignored untracked files.
+   The built-in tools refuse whole-file writes to those paths. Pi can still
+   use `edit` to change matching text, so check the affected lines in Review.
+   On macOS, task shell commands can read those files and Git metadata, but
+   cannot write to them. Stage changes yourself after review. Use `$TMPDIR`
+   for scratch files and external build caches.
+   Ordinary chat, extensions and shells on other platforms have
    [different limits](../../docs/architecture.md#build-and-maintain-conversation-turns).
 5. While Pi works, type to **Queue for later** (Enter) or **Steer now** (Cmd/Ctrl + Enter).
    **Stop** stays available with a draft. Large finished file previews fold into the timeline.

@@ -180,22 +180,35 @@ tool mode for both new and existing threads. This leaves steering enabled.
 [Task write checks](../packages/pi-sdk-driver/src/task-writes.ts) chain Pi's
 existing tool hook during that prompt and restore it on exit. Direct `write`
 and `edit` calls check the resolved destination or nearest existing ancestor.
-An unresolved link, an external destination or a multiply linked regular file
-is refused. As with any preflight check, the filesystem can change before open.
+An unresolved link, an external destination, a multiply linked regular file
+or a path in `.git` is refused.
+
+Each approved prompt captures Git status once, including staged changes,
+unstaged changes, deletions and non-ignored untracked files. The driver uses
+NUL-delimited paths with rename detection off so both ends of a rename are
+covered. Pi's `write` cannot replace a listed file. Pi's `edit` can still
+replace matching text, including lines the engineer changed. The next approval
+refreshes this list, so earlier iterations count as work to preserve.
+If Git fails in a detected checkout, whole-file writes are blocked for that
+prompt. Projects without a `.git` ancestor have no Git inventory.
 
 For macOS `bash` calls, the driver wraps Pi's validated command in
 `/usr/bin/sandbox-exec` and passes canonical paths as profile parameters.
 Pi still owns execution, streaming and cancellation. File writes are allowed
-in the checkout, in a private per-task temporary directory and to `/dev/null`.
+in the checkout except for `.git` and the paths captured above, in a private
+per-task temporary directory and to `/dev/null`. Optional Git locks are
+disabled so commands like `git status` can still run. When status fails or
+the path list exceeds 256 entries or 32 KiB, the shell can write only to
+scratch and `/dev/null` to keep the sandbox command bounded.
 Shell children inherit the policy. If the launcher fails, the driver does not
 retry without it. Scratch directories remain in the system temporary area.
 
 This limits accidental writes. It does not isolate reads, networking, other
 tools, extension code, ordinary chat, the integrated terminal or non-macOS
-shells. Files in the checkout, including Git metadata stored there, remain
-writable. A linked worktree's external Git directory or a build cache outside
-the checkout may be inaccessible for writes. Use an isolated host for untrusted
-projects and preserve independent copies of unfinished work.
+shells. The inventory does not capture ignored files, changes inside nested
+repositories or edits made after approval. Files can also change between
+validation and open. Use an isolated host for untrusted projects and preserve
+independent copies of unfinished work.
 
 A Pi custom session entry tags each suggestion user message
 outside the model request. The tag keeps its actions available across settings edits and
