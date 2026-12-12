@@ -161,7 +161,8 @@ pnpm marketing:media  # re-record the website media from a real agent run
 `pnpm check` is the shared local and CI baseline. It does not launch Electron or replace the
 desktop, website-build and package CI jobs; see [docs/ci-baseline.md](docs/ci-baseline.md).
 
-The [engineering benchmark](docs/engineering-evals.md) compares stock Pi and Pi-Max on coding tasks.
+The [engineering benchmark](docs/engineering-evals.md) follows Build and Maintain through
+multiple approvals, reviews and a change of project direction. It also compares Pi-Max with stock Pi.
 Run `pnpm eval:test` for offline grader tests or `pnpm eval:run --list` to see the tasks.
 
 Desktop end-to-end tests drive the real Electron app with Playwright, in lanes. `pnpm test`

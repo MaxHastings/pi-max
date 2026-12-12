@@ -1,10 +1,70 @@
 # Engineering benchmark
 
-Can the same model solve a coding task through stock Pi and Pi-Max's Create task flow?
-Each pair starts from the same files and user request. Pi receives the request through
-the installed CLI. Pi-Max receives it through the visible Electron task editor and adds
-its real Start task instructions. The runner grades the resulting workspace independently
-of the agent's completion message.
+The default test follows one project through successive recommendations and approvals.
+It asks whether Pi-Max can reach a useful outcome and then change direction without
+breaking earlier work. Each run uses one thread in real Electron with a live provider.
+
+## Project direction workflow
+
+Run `pnpm eval:run` after configuring the provider below. The [reading-list project](../scripts/evals/reading-list.mjs)
+starts with two missing search features and two unrelated progress bugs. Pi-Max sees
+the source, a short README and only the current direction. The harness never supplies a
+prewritten task through Create task in this workflow.
+
+1. Enter a project direction about finding books. Click **Build** and let the
+   agent investigate and recommend a step.
+2. Compare workspace contents before and after discovery. For a free-form suggestion,
+   use **Try this** to prepare the draft. A scripted engineer checks for a reference to
+   an unmet goal. If it finds none, it asks for another recommendation once.
+3. Click **Start task** on the proposal or draft. Grade all four behaviors on disk,
+   check for regressions and open **Review** for changes to the implementation.
+   Repeat Build until both title and author search work.
+4. In the same thread, edit the project direction to focus on reading progress.
+   Click **Save & Maintain**. Continue the same approval and review cycle until
+   finishing and reopening a book work and search still passes.
+
+Use `--maintain-first` to start with the progress bugs, then pivot via **Save & Build**.
+Each direction allows up to three approvals. A single approval can
+satisfy several checks. The simple keyword rule models one approval policy. It can
+misread a suggestion and cannot measure subjective satisfaction. Inspect the recorded
+recommendations when interpreting results. The runner checks the captured change
+list and grades behavior independently. It cannot assess every aspect of a diff.
+Fresh profiles and workspaces separate trials. A single journey retains all prior edits.
+
+### Direction changes observed with Qwen
+
+On December 12, 2026 we ran each order once with
+`qwen4-35b-a3b-gsq-rco-iq3_xxs`, low thinking, Pi 1.4.0 and Node 24.24.0 on macOS.
+The Mac was locked. The renderer had document focus and the window was visible,
+but native focus was false. Each run retained one Pi session with eight user turns.
+
+| Order            | Approvals | Reviews | Regressions | Directions satisfied | Seconds |
+| ---------------- | --------: | ------: | ----------: | -------------------: | ------: |
+| Build → Maintain |         4 |       4 |           0 |                  2/2 |      55 |
+| Maintain → Build |         4 |       4 |           0 |                  2/2 |      58 |
+
+Seven proposals had inline approval. One Maintain recommendation used **Try this**
+to prepare a draft. All approvals matched the retained messages. Both journeys
+preserved the README and finished with all four behavior checks passing.
+The first development attempt had stopped at a Markdown comparison in the runner.
+The corrected check compares the original approval against the session message.
+
+**A recommendation can still be wrong.** In the second run, Build suggested
+searching for `UNE` and expected only `Dune` to match. Its sample also contained
+`dunes`. The execution turn returned both, disclosed the contradictory example and
+preserved the intended substring behavior. Review the proposed acceptance example
+alongside the result when judging discovery quality. The current keyword filter
+accepted this suggestion. Neither run exercised declining a suggestion.
+
+These are two short journeys on one project. Larger projects, restart, compaction,
+and a human deciding a partial outcome is good enough remain separate questions.
+
+## Isolating task execution
+
+The other suites submit identical wording through **Create task → Start task** and
+the installed Pi CLI, or compare two Pi-Max prompts. These isolate implementation
+quality from discovery. The separate [live suggestion test](../apps/desktop/tests/live/suggestion-agent.spec.ts)
+also covers draft preservation, retry and review UI.
 
 ## First pilot
 
@@ -45,12 +105,29 @@ All four follow-up turns passed the same checks. These examples were selected af
 seeing failures. One trial per condition cannot separate sampling variation from the
 effect of the extra instructions. Keep the follow-up separate from the pilot score.
 
-**Next experiment** — Compare Pi-Max's default task handoff with a version asking the
-agent to identify an existing caller contract and write one input/output example before
-editing. Use unseen tasks and alternate order across repeated trials. Track broken
-contracts, hidden passes and token usage. Keep the model and time budget fixed.
-The current benchmark evaluates task execution. Discovery, multi-turn steering of the
-agent, restart and compaction need separate journeys.
+### Caller compatibility experiment
+
+We compared the Pi-Max default with [a candidate Start task prompt](../scripts/evals/caller-prompt.txt)
+asking for a concrete example and a behavior relied on by existing callers. At
+`4f4dd9d8` we ran three new fixtures twice per prompt with the same Qwen model, low
+thinking and a 120-second budget. The order reversed on the second trial. All 12
+sessions delivered the intended prompt. Native focus remained unavailable.
+
+| Task                                                                       | Default | Candidate |
+| -------------------------------------------------------------------------- | ------: | --------: |
+| Preserve bookmark offsets and stop pagination when only hidden rows remain |     0/2 |       0/2 |
+| Share an in-flight request while preserving promise identity and retries   |     2/2 |       2/2 |
+| Swap names, undo and roll back a failed batch                              |     2/2 |       2/2 |
+
+We kept the default. Both prompts passed the same four pairs and missed the same two.
+The candidate used 63 tool results and 468,611 total tokens versus 87 and 665,045
+for the default. Cache reads dominated both totals, and one default pagination run
+used 316,227 tokens. This sample is too small for an efficiency conclusion.
+
+The first candidate pagination turn explicitly described the archived-tail case and
+reported it as passing. Its example placed the archived book in the middle. A full
+page followed only by archived books still offered Load more. This is why the
+workflow rechecks observable outcomes before moving to another direction.
 
 ## Running the benchmark
 
@@ -74,9 +151,12 @@ export PI_GUI_PROVIDER="your-provider"
 export PI_GUI_MODEL="your-model"
 
 pnpm eval:run
+pnpm eval:run --maintain-first
+pnpm eval:run --suite pilot
 pnpm eval:run --task dirty-draft --trials 3
 pnpm eval:run --suite examples
 pnpm eval:run --suite examples --example
+pnpm eval:run --suite contracts --candidate scripts/evals/caller-prompt.txt --trials 2
 pnpm eval:run --suite engineering --seconds 180
 pnpm eval:report .artifacts/evals/run-XXXXXX
 ```
@@ -87,7 +167,16 @@ directory needs an `auth.json` file even for custom providers. Each arm gets a f
 private temporary profile with only the selected provider's configuration and fresh
 settings. Profiles can contain credentials. Keep them private.
 
-The default pilot runs five pairs. `engineering` runs all 20 pairs. The categories
+Use `--candidate path/to/prompt.txt` to compare two Pi-Max configurations. Put the
+complete replacement Start task instructions in the file. The runner sets the candidate
+through Settings → Prompts in an isolated profile. The control keeps the app default.
+The single-task suites submit identical task wording. In the project workflow each
+run discovers its own tasks. The runner compares the actual approvals in the Pi session
+with the assigned instructions and accepted task text. An unexpected
+message invalidates the trial. Use synthetic prompts since the run retains their text.
+
+The default `workflow` suite runs one Pi-Max journey. The optional `pilot` runs five pairs.
+`engineering` runs all 23 single-task pairs. The categories
 shown by `--list` also work as suite names. The history fixtures are reduced JavaScript
 reproductions linked to commits. Context tasks test retrieval within a single turn.
 Each trial uses separate temporary Git repositories. Runs are serialized and the first
@@ -104,7 +193,14 @@ private. Session traces and screenshots may include tool output and local paths.
 - `report.json` includes each row and totals by arm. The report command rebuilds this
   summary from recorded results. A nonzero exit indicates an unsuccessful or incomplete
   comparison. Playwright completion alone only proves the runner executed.
-- Elapsed milliseconds start at CLI launch or the Start task click. Desktop build and
+- `workflow.json` records proposals, approval decisions, checks and progress per direction.
+  Discovery and review screenshots are saved beside the log. The `directions` table
+  shows proposals, declines, graded tasks, reviews, regressions and completion by stage.
+- `pairs` compares matching task IDs and trial numbers. It counts shared passes, shared
+  failures, wins unique to each arm and incomplete comparisons. Timeouts, errors and
+  missing rows remain in the per-arm totals and make a pair incomplete.
+- Elapsed milliseconds start at CLI launch, the Start task click or the beginning of the
+  project journey. The workflow applies the time limit to individual turns. Desktop build and
   startup are excluded. Tokens include cache usage. Repeats count identical shell
   commands, including deliberate verification reruns.
 - `fail` means a completed agent turn missed a check. `timeout` means the turn exceeded
