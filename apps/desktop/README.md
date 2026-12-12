@@ -31,8 +31,12 @@ how to try it and what remains unverified.
    If Build or Maintain finishes by printing a tool request without running a tool,
    Pi GUI retries once with the original scope and read-only tools. A second failure
    leaves **Retry** up to you. Stop cancels automatic recovery.
-3. **Try this** prepares one editable task with a separate tool-free request. Expand
-   the original recommendation or the discovery context to check the scope. Choose
+3. If Pi ends its recommendation with a single plain line beginning with `Task: `,
+   **Start task** approves that text directly. **Edit** opens it in the composer
+   without a model request. **Cancel** or Escape returns to your unsent chat.
+   You can switch threads and return to your edits while the app stays open.
+   For free-form recommendations, **Try this** prepares a draft with a separate
+   tool-free request. Expand the original recommendation or discovery context. Choose
    **Use original** at any time during preparation to edit the recommendation immediately.
    A late rewrite cannot replace it. **Retry** is available if preparation fails.
    Only **Start task** approves the work.
