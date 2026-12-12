@@ -22,6 +22,8 @@ import {
   approvedTask,
   DEFAULT_SUGGESTION_PROMPTS,
 } from "../../apps/desktop/contracts/suggestion-prompts";
+import { runWorkflow } from "./workflow";
+import { readingList } from "./reading-list.mjs";
 import { tasks } from "./tasks.mjs";
 import { score, measure } from "./score.mjs";
 
@@ -156,6 +158,17 @@ async function desktop(
       await page.getByRole("button", { name: "Back to app" }).click();
     }
     await openNewThreadSurface(page);
+    if (config.workflow) {
+      const began = Date.now();
+      try {
+        const status = await runWorkflow(page, cwd, dir, budget);
+        return { status, elapsed: Date.now() - began };
+      } finally {
+        if (await page.getByRole("button", { name: "Stop run" }).isVisible())
+          await page.getByRole("button", { name: "Stop run" }).click();
+        await page.screenshot({ path: join(dir, "result.png") });
+      }
+    }
     await page.getByRole("button", { name: "Create task", exact: true }).click();
     await page.getByRole("textbox", { name: "Task", exact: true }).fill(prompt);
     const start = Date.now();
@@ -182,14 +195,18 @@ async function desktop(
 
 for (let trial = 1; trial <= config.trials; trial++) {
   for (const [index, id] of selected.entries()) {
-    const task = tasks.find((t) => t.id === id)!;
-    const prompt = config.example ? task.prompt + " " + task.example : task.prompt;
+    const task = config.workflow ? readingList : tasks.find((t) => t.id === id)!;
+    const prompt = config.workflow
+      ? ""
+      : config.example
+        ? task.prompt + " " + task.example
+        : task.prompt;
     const arms: string[] = [...config.arms];
     if ((trial + index) % 2 === 0) arms.reverse();
     for (const arm of arms) {
       const candidate = arm === "candidate" ? config.candidate : undefined;
       test(`${id} ${arm} ${trial}`, async () => {
-        test.setTimeout(budget + 90000);
+        test.setTimeout(budget * (config.workflow ? 24 : 1) + 90000);
         const dir = join(out!, `${id}-${arm}-${trial}`);
         mkdirSync(dir);
         const profile = mkdtempSync(join(tmpdir(), "pi-eval-profile-"));
@@ -232,7 +249,7 @@ for (let trial = 1; trial <= config.trials; trial++) {
             { mode: 0o600 },
           );
           const metrics = measure(entries, provider, model, thinking);
-          if (arm !== "pi" && status === "finished") {
+          if (!config.workflow && arm !== "pi" && status === "finished") {
             const expected = approvedTask(candidate ?? DEFAULT_SUGGESTION_PROMPTS.start, prompt);
             const first = entries.find((e) => e.type === "message" && e.message.role === "user");
             if (first?.message.content[0]?.text !== expected) {

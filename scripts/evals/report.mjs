@@ -6,13 +6,16 @@ export function report(dir) {
   const config = read(join(dir, "config.json"));
   const rows = [];
   const arms = config.arms ?? ["pi", "pi-max"];
-  const pairs = {
-    bothPass: 0,
-    [arms[0] + " only"]: 0,
-    [arms[1] + " only"]: 0,
-    bothFail: 0,
-    incomplete: 0,
-  };
+  const pairs =
+    arms.length === 2
+      ? {
+          bothPass: 0,
+          [arms[0] + " only"]: 0,
+          [arms[1] + " only"]: 0,
+          bothFail: 0,
+          incomplete: 0,
+        }
+      : undefined;
   for (let trial = 1; trial <= config.trials; trial++) {
     for (const id of config.tasks) {
       const pair = arms.map((arm) => {
@@ -24,6 +27,7 @@ export function report(dir) {
         return row;
       });
       rows.push(...pair);
+      if (!pairs) continue;
       if (pair.some((r) => r.status !== "pass" && r.status !== "fail")) {
         pairs.incomplete++;
       } else {
@@ -69,7 +73,7 @@ export function report(dir) {
     })),
   );
   console.table(summary);
-  console.table([pairs]);
+  if (pairs) console.table([pairs]);
   writeFileSync(
     join(dir, "report.json"),
     JSON.stringify({ config, summary, pairs, rows }, null, 2),

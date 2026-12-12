@@ -1,0 +1,134 @@
+import { expect, type Page, type Locator } from "@playwright/test";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { waitForTimelineLayout } from "../../apps/desktop/tests/helpers/electron-app";
+import { grade } from "./score.mjs";
+import { readingList, remaining, relevant } from "./reading-list.mjs";
+
+function snapshot(dir: string) {
+  const files: Record<string, string> = {};
+  function visit(path: string) {
+    for (const entry of readdirSync(join(dir, path), { withFileTypes: true })) {
+      if (!path && entry.name === ".git") continue;
+      const file = join(path, entry.name);
+      if (entry.isDirectory()) visit(file);
+      else if (entry.isSymbolicLink()) files[file] = readlinkSync(join(dir, file));
+      else if (entry.isFile())
+        files[file] = createHash("sha256")
+          .update(readFileSync(join(dir, file)))
+          .digest("hex");
+    }
+  }
+  visit("");
+  return files;
+}
+
+export async function runWorkflow(page: Page, cwd: string, dir: string, budget: number) {
+  const log: object[] = [];
+  function record(event: object) {
+    log.push(event);
+    writeFileSync(join(dir, "workflow.json"), JSON.stringify(log, null, 2));
+    console.log(event);
+  }
+  const stop = page.getByRole("button", { name: "Stop run" });
+  const users = page.locator(".timeline-item--user");
+  const actions = page.getByRole("group", { name: "Suggestion actions" });
+  const another = page.getByRole("button", { name: "Give me another", exact: true }).last();
+  const retry = actions.getByRole("button", { name: "Retry", exact: true });
+  const proposal = page.getByRole("region", { name: "Suggested task" }).last();
+  let checks = grade(readingList, cwd);
+  record({ event: "start", checks });
+  for (const [index, stage] of readingList.stages.entries()) {
+    const { action, direction } = stage;
+    // Allow one extra round for a failed or incomplete implementation.
+    for (let round = 1; round <= 3 && remaining(stage, checks).length; round++) {
+      const step = { action, round };
+      const before = snapshot(cwd);
+      let discover: Locator;
+      if (round > 1) {
+        discover = page.getByRole("button", { name: action, exact: true }).last();
+      } else if (index === 0) {
+        await page.getByLabel("Project direction", { exact: true }).fill(direction);
+        discover = page.getByRole("button", { name: action, exact: true });
+      } else {
+        await page.getByRole("button", { name: "Edit project direction" }).click();
+        const dialog = page.getByRole("dialog", { name: "Project direction" });
+        await dialog.getByRole("textbox").fill(direction);
+        discover = dialog.getByRole("button", { name: "Save & " + action, exact: true });
+      }
+      let approved = "";
+      let start: Locator | undefined;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        await discover.click();
+        if (attempt === 1) await expect(users.last()).toContainText(direction);
+        else await expect(stop).toBeVisible();
+        await expect(another.or(retry)).toBeEnabled({ timeout: budget });
+        await expect(stop).toHaveCount(0);
+        await waitForTimelineLayout(page);
+        expect(snapshot(cwd), "discovery must be read-only").toEqual(before);
+        await page.screenshot({ path: join(dir, `${action}-${round}-${attempt}-discovery.png`) });
+        if (await retry.isVisible()) {
+          record({ ...step, attempt, event: "retry" });
+          discover = retry;
+          continue;
+        }
+        const inline = await proposal.isVisible();
+        if (inline) {
+          approved = (await proposal.locator(".task-proposal__text").innerText()).trim();
+        } else {
+          await actions.getByRole("button", { name: "Try this" }).click();
+          const draft = page.getByRole("region", { name: "Review task" });
+          await expect(draft.getByRole("button", { name: "Start task" })).toBeEnabled({
+            timeout: budget,
+          });
+          approved = await draft.getByRole("textbox").inputValue();
+        }
+        const onTarget = relevant(stage, checks, approved);
+        record({ ...step, attempt, event: "proposal", direction, inline, approved, onTarget });
+        if (!onTarget) {
+          if (!inline)
+            await page
+              .getByRole("region", { name: "Review task" })
+              .getByRole("button", { name: "Cancel" })
+              .click();
+          discover = another;
+          continue;
+        }
+        const scope = inline ? proposal : page.getByRole("region", { name: "Review task" });
+        start = scope.getByRole("button", { name: "Start task", exact: true });
+        break;
+      }
+      if (!start) {
+        record({ ...step, event: "no relevant proposal" });
+        return "fail";
+      }
+      expect(snapshot(cwd), "no edits before approval").toEqual(before);
+      await start.click();
+      await expect(users.last()).toContainText(approved);
+      await expect(stop).toBeVisible();
+      await stop.waitFor({ state: "hidden", timeout: budget });
+      const prior = checks;
+      checks = grade(readingList, cwd);
+      const regressions = Object.keys(prior).filter((key) => prior[key] && !checks[key]);
+      record({ ...step, event: "graded", approved, checks, regressions });
+      if (regressions.length || !checks["preserve README.md"]) return "fail";
+      if (snapshot(cwd)["app.mjs"] === before["app.mjs"]) {
+        record({ ...step, event: "no implementation change" });
+        continue;
+      }
+      const card = page.getByTestId("turn-changes").last();
+      await expect(card.locator("summary")).toContainText(approved);
+      await waitForTimelineLayout(page);
+      await card.getByRole("button", { name: "Review", exact: true }).click();
+      const panel = page.getByRole("region", { name: "Review", exact: true });
+      await expect(panel.locator('.diff-panel__file[data-file-path="app.mjs"]')).toBeVisible();
+      await page.screenshot({ path: join(dir, `${action}-${round}-review.png`) });
+      await page.getByRole("button", { name: "Close Review tab", exact: true }).click();
+      record({ ...step, event: "reviewed", remaining: remaining(stage, checks) });
+    }
+    if (remaining(stage, checks).length) return "fail";
+    record({ event: "satisfied", action, direction, checks });
+  }
+  return "finished";
+}

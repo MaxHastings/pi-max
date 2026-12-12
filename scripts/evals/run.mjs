@@ -2,12 +2,13 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve, isAbsolute } from "node:path";
 import { parseArgs } from "node:util";
+import { readingList } from "./reading-list.mjs";
 import { tasks } from "./tasks.mjs";
 import { report } from "./report.mjs";
 
 const { values } = parseArgs({
   options: {
-    suite: { type: "string", default: "pilot" },
+    suite: { type: "string", default: "workflow" },
     task: { type: "string" },
     trials: { type: "string", default: "1" },
     seconds: { type: "string", default: "120" },
@@ -17,18 +18,27 @@ const { values } = parseArgs({
   },
 });
 if (values.list) {
-  console.table(tasks.map(({ id, category, commit }) => ({ id, category, commit })));
+  console.table(
+    [readingList, ...tasks].map(({ id, category, commit }) => ({ id, category, commit })),
+  );
   process.exit(0);
 }
-const selected = tasks.filter((task) => {
-  if (values.task) return task.id === values.task;
-  if (values.suite === "examples") return !!task.example;
-  if (values.suite === "pilot")
-    return ["dirty-draft", "command-counts", "review-steer", "stale-write", "false-alarm"].includes(
-      task.id,
-    );
-  return values.suite === "engineering" || task.category === values.suite;
-});
+const workflow = values.task ? values.task === readingList.id : values.suite === "workflow";
+const selected = workflow
+  ? [readingList]
+  : tasks.filter((task) => {
+      if (values.task) return task.id === values.task;
+      if (values.suite === "examples") return !!task.example;
+      if (values.suite === "pilot")
+        return [
+          "dirty-draft",
+          "command-counts",
+          "review-steer",
+          "stale-write",
+          "false-alarm",
+        ].includes(task.id);
+      return values.suite === "engineering" || task.category === values.suite;
+    });
 if (!selected.length) throw Error("Unknown task or suite. See pnpm eval:run --list");
 if (values.example && selected.some((t) => !t.example))
   throw Error("Use --example with --suite examples");
@@ -65,7 +75,8 @@ const config = {
   seconds,
   example: !!values.example,
   candidate,
-  arms: candidate ? ["pi-max", "candidate"] : ["pi", "pi-max"],
+  workflow,
+  arms: candidate ? ["pi-max", "candidate"] : workflow ? ["pi-max"] : ["pi", "pi-max"],
   tasks: selected.map((t) => t.id),
   commit: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
   node: process.version,
