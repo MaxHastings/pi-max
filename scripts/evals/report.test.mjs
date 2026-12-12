@@ -71,3 +71,33 @@ test("compares the same task and trial across desktop prompts, excluding incompl
     incomplete: 2,
   });
 });
+
+test("a partial journey distinguishes a declined proposal from a regression after approval", (t) => {
+  t.mock.method(console, "table", () => {});
+  const dir = mkdtempSync(join(tmpdir(), "eval-journey-"));
+  const config = { workflow: true, maintainFirst: true, tasks: ["a"], arms: ["pi-max"], trials: 1 };
+  const folder = join(dir, "a-pi-max-1");
+  mkdirSync(folder);
+  writeFileSync(join(dir, "config.json"), JSON.stringify(config));
+  writeFileSync(
+    join(folder, "workflow.json"),
+    JSON.stringify([
+      { action: "Maintain", event: "proposal", onTarget: false },
+      { action: "Maintain", event: "proposal", onTarget: true },
+      { action: "Maintain", event: "graded", regressions: [] },
+      { action: "Maintain", event: "reviewed" },
+      { action: "Maintain", event: "satisfied" },
+      { action: "Build", event: "graded", regressions: ["finish"] },
+    ]),
+  );
+  assert.equal(report(dir), false);
+  const { pairs, directions } = JSON.parse(readFileSync(join(dir, "report.json"), "utf8"));
+  assert.equal(pairs, undefined);
+  assert.deepEqual(
+    directions.map((d) => [d.action, d.declined, d.graded, d.reviewed, d.regressions, d.satisfied]),
+    [
+      ["Maintain", 1, 1, 1, 0, true],
+      ["Build", 0, 1, 0, 1, false],
+    ],
+  );
+});

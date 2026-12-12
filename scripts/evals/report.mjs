@@ -5,6 +5,7 @@ export function report(dir) {
   const read = (file) => JSON.parse(readFileSync(file, "utf8"));
   const config = read(join(dir, "config.json"));
   const rows = [];
+  const directions = [];
   const arms = config.arms ?? ["pi", "pi-max"];
   const pairs =
     arms.length === 2
@@ -19,7 +20,29 @@ export function report(dir) {
   for (let trial = 1; trial <= config.trials; trial++) {
     for (const id of config.tasks) {
       const pair = arms.map((arm) => {
-        const file = join(dir, `${id}-${arm}-${trial}`, "result.json");
+        const folder = join(dir, `${id}-${arm}-${trial}`);
+        const file = join(folder, "result.json");
+        if (config.workflow) {
+          const path = join(folder, "workflow.json");
+          const events = existsSync(path) ? read(path) : [];
+          const order = config.maintainFirst ? ["Maintain", "Build"] : ["Build", "Maintain"];
+          for (const action of order) {
+            const steps = events.filter((e) => e.action === action);
+            const graded = steps.filter((e) => e.event === "graded");
+            directions.push({
+              id,
+              arm,
+              trial,
+              action,
+              proposals: steps.filter((e) => e.event === "proposal").length,
+              declined: steps.filter((e) => e.onTarget === false).length,
+              graded: graded.length,
+              reviewed: steps.filter((e) => e.event === "reviewed").length,
+              regressions: graded.flatMap((e) => e.regressions).length,
+              satisfied: steps.some((e) => e.event === "satisfied"),
+            });
+          }
+        }
         if (!existsSync(file)) return { id, trial, arm, status: "missing" };
         const row = read(file);
         if (row.id !== id || row.trial !== trial || row.arm !== arm)
@@ -72,11 +95,12 @@ export function report(dir) {
         .join(", "),
     })),
   );
+  if (directions.length) console.table(directions);
   console.table(summary);
   if (pairs) console.table([pairs]);
   writeFileSync(
     join(dir, "report.json"),
-    JSON.stringify({ config, summary, pairs, rows }, null, 2),
+    JSON.stringify({ config, summary, pairs, directions, rows }, null, 2),
   );
   return rows.every((r) => r.status === "pass");
 }
