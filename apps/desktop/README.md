@@ -7,7 +7,7 @@ On an Apple Silicon Mac, run `pnpm --filter @pi-gui/desktop run package:preview`
 repository root to build a Pi-Max DMG. The command prints its output directory under
 `.artifacts`. This preview uses ad-hoc signing and skips notarization. Its update checker
 reads published releases from MaxHastings/pi-max, including tags like
-`pi-max-v1.0.2-preview.5`. The inherited stable release workflow uses separate `v` tags.
+`pi-max-v1.0.2-preview.6`. The inherited stable release workflow uses separate `v` tags.
 
 macOS is the primary desktop UI verification target. Pull-request CI runs the Core suite on Linux under Xvfb and pushes to `main` run it on macOS; Windows CI validates packaging only. The Linux run does not establish native macOS behavior.
 
@@ -66,8 +66,10 @@ how to try it and what remains unverified.
 6. **Review** opens the captured diff for that change. **Request fix** opens a draft with
    the captured file list and the original approved task when available. Review the reference,
    describe what went wrong and start the correction when ready. Cancel leaves the chat draft intact.
-   If a task exceeds the snapshot limits or capture is interrupted, **View uncommitted changes**
-   opens the current checkout. It can include unrelated edits and omit work already committed.
+   Large Git projects can use the index to capture a small change. Review shows changes made
+   during the turn, including any concurrent edits. If the index changes during capture,
+   the files exceed the limits or capture is interrupted, **View uncommitted changes** opens
+   the current checkout. It can include unrelated edits and omit work already committed.
 
 Settings → Prompts controls each stage. Build, Maintain and Start task default to fresh
 model context. The transcript remains visible. Keep prior context changes what the next
