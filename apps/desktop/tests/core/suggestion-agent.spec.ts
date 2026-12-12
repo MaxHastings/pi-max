@@ -76,8 +76,13 @@ async function setup(
   await commitAllInGitRepo(workspace, "Add feature");
   await writeFile(join(workspace, "..", "outside.txt"), "outside-only content");
   await seedScriptedProvider(agentDir, server.baseUrl);
-  const launch = () =>
-    launchDesktop(profile, { agentDir, initialWorkspaces: [workspace], testMode: "background" });
+  const launch = (envOverrides: Record<string, string> = {}) =>
+    launchDesktop(profile, {
+      agentDir,
+      initialWorkspaces: [workspace],
+      testMode: "background",
+      envOverrides,
+    });
   return { server, launch, file, profile };
 }
 
@@ -1685,6 +1690,34 @@ test("approved work preserves staged and unstaged lines while editing the same f
     await expect(page.locator(".review-panel__added").first()).toHaveText("+1");
     await expect(page.locator(".review-panel__removed").first()).toHaveText("-1");
     await page.screenshot({ path: info.outputPath("same-file-review.png") });
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("an inherited Git index cannot hide a staged draft from an approved task", async () => {
+  const { server, launch, file, profile } = await setup((request) =>
+    request.messages.at(-1)?.role === "tool"
+      ? { text: "Write attempted." }
+      : { tool: "write", args: { path: "draft.txt", content: "replacement" } },
+  );
+  const cwd = dirname(file);
+  // An empty alternate index sees the ignore rule. The project index tracks the draft.
+  const draft = join(cwd, "draft.txt");
+  await writeFile(join(cwd, ".gitignore"), "draft.txt\n");
+  await writeFile(draft, "unfinished work");
+  execFileSync("git", ["add", "-f", "draft.txt"], { cwd });
+  const app = await launch({ GIT_INDEX_FILE: join(profile, "alternate-index") });
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Create task", exact: true }).click();
+    await page.getByRole("textbox", { name: "Task", exact: true }).fill("Update the draft.");
+    await page.getByRole("button", { name: "Start task" }).click();
+    await expect(page.getByText("Write attempted.", { exact: true })).toBeVisible();
+    expect(await readFile(draft, "utf8")).toBe("unfinished work");
+    expect(server.requests.at(-1)?.messages.at(-1)?.content).toContain("use edit");
   } finally {
     await app.close();
     await server.close();

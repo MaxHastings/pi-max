@@ -57,6 +57,9 @@ async function localChanges(root: string): Promise<Set<string>> {
     if (dirname(repo) === repo) return new Set();
     repo = dirname(repo);
   }
+  // A parent Git process can point status at another checkout or index.
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) if (key.startsWith("GIT_")) delete env[key];
   const { stdout } = await promisify(execFile)(
     "git",
     [
@@ -71,7 +74,7 @@ async function localChanges(root: string): Promise<Set<string>> {
       "--",
       ".",
     ],
-    { cwd: root, timeout: 10000 },
+    { cwd: root, timeout: 10000, env },
   );
   const paths = new Set<string>();
   for (const record of stdout.split("\0")) {
