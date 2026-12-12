@@ -65,6 +65,7 @@ const config = {
   seconds,
   example: !!values.example,
   candidate,
+  arms: candidate ? ["pi-max", "candidate"] : ["pi", "pi-max"],
   tasks: selected.map((t) => t.id),
   commit: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
   node: process.version,

@@ -22,7 +22,6 @@ import {
   approvedTask,
   DEFAULT_SUGGESTION_PROMPTS,
 } from "../../apps/desktop/contracts/suggestion-prompts";
-import { armsFor } from "./report.mjs";
 import { tasks } from "./tasks.mjs";
 import { score, measure } from "./score.mjs";
 
@@ -185,7 +184,7 @@ for (let trial = 1; trial <= config.trials; trial++) {
   for (const [index, id] of selected.entries()) {
     const task = tasks.find((t) => t.id === id)!;
     const prompt = config.example ? task.prompt + " " + task.example : task.prompt;
-    const arms = armsFor(config);
+    const arms: string[] = [...config.arms];
     if ((trial + index) % 2 === 0) arms.reverse();
     for (const arm of arms) {
       const candidate = arm === "candidate" ? config.candidate : undefined;

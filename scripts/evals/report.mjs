@@ -1,15 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export function armsFor(config) {
-  return config.candidate ? ["pi-max", "candidate"] : ["pi", "pi-max"];
-}
-
 export function report(dir) {
   const read = (file) => JSON.parse(readFileSync(file, "utf8"));
   const config = read(join(dir, "config.json"));
   const rows = [];
-  const arms = armsFor(config);
+  const arms = config.arms ?? ["pi", "pi-max"];
   for (let trial = 1; trial <= config.trials; trial++) {
     for (const id of config.tasks) {
       for (const arm of arms) {
