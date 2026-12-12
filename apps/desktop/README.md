@@ -23,8 +23,8 @@ how to try it and what remains unverified.
    **Save & Maintain** starts discovery with the updated direction.
 2. Choose **Build** to add a capability or **Maintain** to remove a specific obstacle.
    These turns can inspect the checkout with read-only tools. Give me another keeps the
-   conversation context. The default Build and Maintain prompts ask Pi to inspect relevant
-   source with up to three tool calls. This is editable guidance, not an enforced limit.
+   conversation context. The default prompts ask Pi to make a few focused lookups
+   relative to the project root. A blocked lookup gives Pi a way to try again inside the project.
    If Pi can’t verify an obstacle, Maintain asks it to say so and recommend continuing with Build.
    During discovery you can draft a message. Wait for the suggestion or stop the run to send it.
    Build, Maintain and Create task stay available beside the suggestion actions.
@@ -42,11 +42,17 @@ how to try it and what remains unverified.
 4. **Start task** sends the approved text with the configured instruction and enables the
    session's normal tools. A new task thread takes its name from the approved text. The
    first approval also names a Build or Maintain thread that still has its original label.
+   The default instruction asks Pi to check the requested behavior and one nearby case
+   that could break, then say which checks passed, failed or remain unverified.
 5. While Pi works, type to **Queue for later** (Enter) or **Steer now** (Cmd/Ctrl + Enter).
    **Stop** stays available with a draft. Large finished file previews fold into the timeline.
+   A **2×** or **3×** beside a shell command counts identical commands since your last
+   message. You can expand each call separately. Repetition can be useful when testing a fix.
 6. **Review** opens the captured diff for that change. **Request fix** opens a draft with
    the captured file list and the original approved task when available. Review the reference,
    describe what went wrong and start the correction when ready. Cancel leaves the chat draft intact.
+   If a task exceeds the snapshot limits or capture is interrupted, **View uncommitted changes**
+   opens the current checkout. It can include unrelated edits and omit work already committed.
 
 Settings → Prompts controls each stage. Build, Maintain and Start task default to fresh
 model context. The transcript remains visible. Keep prior context changes what the next
