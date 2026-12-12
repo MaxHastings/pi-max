@@ -232,6 +232,20 @@
   background: var(--surface-muted);
 }
 
+.timeline-item__request summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.timeline-item__request:not(:last-child) {
+  margin-bottom: 6px;
+}
+
+.timeline-item__request p {
+  color: var(--muted-strong);
+  margin: 8px 0;
+}
+
 .timeline-item__attachments {
   display: flex;
   flex-wrap: wrap;

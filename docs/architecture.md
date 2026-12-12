@@ -163,8 +163,10 @@ Build, Maintain and Start task normally establish fresh model context inside the
 session. The desktop displays a divider and retains earlier transcript rows. Keep prior
 context opts into continuing the current context. Give me another continues discovery.
 Retry reuses the original scope and adds guidance when the model printed a tool call.
-Discovery uses the driver's read-only tools. Try this prepares a task with a separate
-tool-free rewrite before enabling approval. The captured discovery request follows
+Discovery uses the driver's read-only tools. A settled discovery reply with a single
+explicit final task can be approved directly or edited in the composer. Free-form
+replies keep the Try this path with a separate tool-free rewrite. Task edits are
+held per session in memory, separate from chat drafts. The captured discovery request follows
 consecutive alternatives back to Build or Maintain and drops retry guidance. It supplies
 the original direction and selection as a bounded text reference during preparation
 and execution. Start task sends the approved text with the configured instruction and

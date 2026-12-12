@@ -288,7 +288,7 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
       (await menuState()).items.find(({ label }) => label === "Toggle Line Wrap")?.checked,
     ).toBe(false);
 
-    const taskDialog = window.getByRole("dialog", { name: "Create task" });
+    const taskDialog = window.getByRole("region", { name: "Create task" });
     const beforeTaskDrafts = provider.requests.length;
     await choose("Create task");
     await expect(taskDialog.locator("pre")).toContainText(`${relativePath}:1`);
@@ -354,7 +354,7 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
     await expect(choices.getByRole("button", { name: "Try this" })).toBeVisible();
     expect(providerPrompt()).toContain("\n\nFocus on this directory: src/nested");
     await choices.getByRole("button", { name: "Try this" }).click();
-    const review = window.getByRole("dialog", { name: "Review task" });
+    const review = window.getByRole("region", { name: "Review task" });
     await expect(review.getByRole("alert")).toContainText("returned the original");
     await review.getByText("Discovery context included with task").click();
     await expect(review.locator("pre").last()).toContainText("Focus on this directory: src/nested");

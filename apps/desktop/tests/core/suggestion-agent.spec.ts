@@ -126,7 +126,7 @@ test("Create task opens a draft on new and existing threads and keeps a selected
   const app = await launch();
   try {
     const page = await app.firstWindow();
-    const dialog = page.getByRole("dialog", { name: "Create task" });
+    const dialog = page.getByRole("region", { name: "Create task" });
     const task = dialog.getByRole("textbox", { name: "Task" });
     const start = dialog.getByRole("button", { name: "Start task" });
     await openNewThreadSurface(page);
@@ -544,7 +544,7 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
 
     await waitForTimelineLayout(page);
     await chooser.getByRole("button", { name: "Try this" }).click();
-    const dialog = page.getByRole("dialog", { name: "Review task" });
+    const dialog = page.getByRole("region", { name: "Review task" });
     await expect(dialog.getByRole("textbox")).toHaveValue("");
     await expect(dialog.getByRole("textbox")).not.toBeEditable();
     await expect(dialog.getByRole("button", { name: "Start task" })).toBeDisabled();
@@ -580,7 +580,7 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
     await expect(changes.locator("summary")).toContainText(cleaned);
     await waitForTimelineLayout(page);
     await changes.getByRole("button", { name: "Request fix" }).click();
-    const fix = page.getByRole("dialog", { name: "Request a fix" });
+    const fix = page.getByRole("region", { name: "Request a fix" });
     await expect(fix.getByRole("button", { name: "Start task" })).toBeDisabled();
     await expect(fix.locator("pre")).toContainText(cleaned);
     await expect(fix.locator("pre")).toContainText("feature.ts");
@@ -684,7 +684,7 @@ test("project actions stay available alongside the suggestion and preserve the d
     const draft = page.getByTestId("composer");
     await draft.fill("Keep this draft while choosing.");
     await create.click();
-    const dialog = page.getByRole("dialog", { name: "Create task" });
+    const dialog = page.getByRole("region", { name: "Create task" });
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(tryThis).toBeEnabled();
     await expect(actions.getByRole("button", { name: "Give me another" })).toBeEnabled();
@@ -782,7 +782,7 @@ test("fresh suggestion contexts stay in one thread and Keep prior context surviv
     });
     expect(preserved?.messages).not.toContainEqual({ role: "user", content: keepMarker });
     await resumed.getByRole("button", { name: "Try this" }).click();
-    const review = page.getByRole("dialog", { name: "Review task" });
+    const review = page.getByRole("region", { name: "Review task" });
     await expect(review.getByRole("alert")).toContainText("returned the original");
     const cleanup = server.requests.at(-1)!;
     expect(cleanup.messages.map((m) => m.role)).toEqual(["system", "user", "user"]);
@@ -807,6 +807,108 @@ test("fresh suggestion contexts stay in one thread and Keep prior context surviv
   }
 });
 
+test("a proposed task starts from the reply without a rewrite and preserves chat", async ({}, info) => {
+  const first = "Restore the last tab. Check it opens after restart.";
+  const second = "Remember the last file. Reopen the app to check its path.";
+  const { server, launch } = await setup((request) => {
+    const input = requestText(request);
+    if (input.includes("Approved task")) return { text: "Finished checking." };
+    const task = input === DEFAULT_SUGGESTION_PROMPTS.another ? second : first;
+    return { text: "The editor forgets what was open.\n\nTask: " + task };
+  });
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByLabel("Project direction", { exact: true }).fill(direction);
+    await page.getByRole("button", { name: "Build", exact: true }).click();
+    const proposal = page.getByRole("region", { name: "Suggested task" });
+    const start = proposal.getByRole("button", { name: "Start task" });
+    await expect(proposal).toContainText(first);
+    const request = page.locator(".timeline-item--user").last();
+    const instructions = request.getByText(DEFAULT_SUGGESTION_PROMPTS["next-step"], {
+      exact: true,
+    });
+    await expect(request).toContainText(direction);
+    await expect(instructions).toBeHidden();
+    await request.locator("summary").click();
+    await expect(instructions).toBeVisible();
+    await request.locator("summary").click();
+    await expect(start).toBeEnabled();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const composer = page.getByTestId("composer");
+    await composer.fill("Maybe support folders too?");
+    expect(server.requests).toHaveLength(1);
+    await waitForTimelineLayout(page);
+    await proposal.getByRole("button", { name: "Give me another" }).click();
+    await expect(proposal).toContainText(second);
+    await expect(proposal).not.toContainText(first);
+    await waitForTimelineLayout(page);
+    await page.screenshot({ path: info.outputPath("proposal.png") });
+    await proposal.getByRole("button", { name: "Edit" }).click();
+    const edit = page.getByRole("textbox", { name: "Task", exact: true });
+    await expect(edit).toHaveValue(second);
+    await expect(composer).toBeHidden();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await edit.press("Enter");
+    await expect(edit).toHaveValue(/\n/);
+    await edit.press("Escape");
+    await expect(composer).toHaveValue("Maybe support folders too?");
+    await waitForTimelineLayout(page);
+    expect(server.requests).toHaveLength(2);
+    await start.click();
+    await expect(page.getByText("Finished checking.", { exact: true })).toBeVisible();
+    await expect(proposal).toHaveCount(0);
+    await expect(composer).toHaveValue("Maybe support folders too?");
+    expect(server.requests).toHaveLength(3);
+    const approved = server.requests.at(-1)!;
+    expect(approved.toolNames).toContain("write");
+    expect(approved.messages.at(-2)?.content).toContain(direction);
+    expect(requestText(approved)).toBe(approvedTask(DEFAULT_SUGGESTION_PROMPTS.start, second));
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("an edited task survives switching threads without sending the unsent chat", async ({}, info) => {
+  const { server, launch } = await setup((request) => ({
+    text: requestText(request).includes("Approved task")
+      ? "Checked."
+      : "The editor loses state.\n\nTask: Remember the last tab. Verify after restart.",
+  }));
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await createNamedThread(page, "Other thread");
+    await createNamedThread(page, "Current thread");
+    await page.getByTestId("composer").fill("Leave this here.");
+    await page.getByRole("button", { name: "Maintain", exact: true }).click();
+    const proposal = page.getByRole("region", { name: "Suggested task" });
+    await expect(proposal).toBeVisible();
+    await waitForTimelineLayout(page);
+    await proposal.getByRole("button", { name: "Edit" }).click();
+    const field = page.getByRole("textbox", { name: "Task", exact: true });
+    await field.fill("Only remember the filename.");
+    await page.screenshot({ path: info.outputPath("editing.png") });
+    await selectSession(page, "Other thread");
+    await expect(field).toHaveCount(0);
+    await selectSession(page, "Current thread");
+    await expect(field).toHaveValue("Only remember the filename.");
+    expect(server.requests).toHaveLength(1);
+    await page.getByRole("button", { name: "Start task" }).click();
+    await expect(page.getByText("Checked.", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("composer")).toHaveValue("Leave this here.");
+    expect(server.requests).toHaveLength(2);
+    expect(requestText(server.requests.at(-1)!)).toBe(
+      approvedTask(DEFAULT_SUGGESTION_PROMPTS.start, "Only remember the filename."),
+    );
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("Use original skips a slow rewrite and only the approved wording starts work", async () => {
   const held = deferred();
   const { server, launch } = await setup((request) => {
@@ -819,7 +921,7 @@ test("Use original skips a slow rewrite and only the approved wording starts wor
     await openNewThreadSurface(page);
     await page.getByRole("button", { name: "Build", exact: true }).click();
     await page.getByRole("button", { name: "Try this", exact: true }).click();
-    const review = page.getByRole("dialog", { name: "Review task" });
+    const review = page.getByRole("region", { name: "Review task" });
     await expect.poll(() => server.requests.length).toBe(2);
     await expect(review.getByRole("button", { name: "Start task" })).toBeDisabled();
     await review.getByRole("button", { name: "Use original" }).click();
@@ -863,7 +965,7 @@ test("review survives malformed cleanup, ignores late rewrites and reopens after
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.getByRole("button", { name: "Build", exact: true }).click();
     await page.getByRole("button", { name: "Try this" }).click();
-    const dialog = page.getByRole("dialog", { name: "Review task" });
+    const dialog = page.getByRole("region", { name: "Review task" });
     const field = dialog.getByRole("textbox");
     for (let i = 0; i < 2; i++) {
       await expect(dialog.getByRole("alert")).toContainText("Edit the original");
@@ -891,12 +993,20 @@ test("review survives malformed cleanup, ignores late rewrites and reopens after
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(server.requests).toHaveLength(requestsBeforeSave);
     await page.getByRole("button", { name: "Try this" }).click();
-    await expect(page.getByRole("dialog").getByRole("textbox")).toHaveValue(cleaned);
+    await expect(
+      page.getByRole("region", { name: "Review task" }).getByRole("textbox"),
+    ).toHaveValue(cleaned);
     const rewrite = server.requests.at(-1)!;
     expect(rewrite.messages.at(-2)?.content).toContain(direction);
     expect(rewrite.messages.map((m) => m.content).join("\n")).not.toContain(laterDirection);
-    await page.getByRole("dialog").getByRole("textbox").fill("Keep my changes");
-    await page.getByRole("dialog").getByRole("button", { name: "Start task" }).click();
+    await page
+      .getByRole("region", { name: "Review task" })
+      .getByRole("textbox")
+      .fill("Keep my changes");
+    await page
+      .getByRole("region", { name: "Review task" })
+      .getByRole("button", { name: "Start task" })
+      .click();
     await expect
       .poll(() => requestText(server.requests.at(-1)!))
       .toBe(approvedTask(DEFAULT_SUGGESTION_PROMPTS.start, "Keep my changes"));
@@ -923,7 +1033,7 @@ test("the whole reply action keeps the instruction and later details together", 
     await page.getByTestId("composer").fill("Find an improvement.");
     await page.getByTestId("send").click();
     await page.getByRole("button", { name: "Create task from entire reply" }).click();
-    const dialog = page.getByRole("dialog", { name: "Create task" });
+    const dialog = page.getByRole("region", { name: "Create task" });
     await expect(dialog.getByRole("textbox")).toHaveValue(cleaned);
     await expect(dialog.locator("pre")).toHaveText(longReply);
     expect(requestText(server.requests.at(-1)!)).toBe(longReply);
@@ -1097,7 +1207,7 @@ test("printed markup in chat, approved work and Give me another never resends au
     await expect(printed).toHaveCount(1);
     await expect(create).toBeEnabled();
     await create.click();
-    const dialog = page.getByRole("dialog", { name: "Create task" });
+    const dialog = page.getByRole("region", { name: "Create task" });
     await dialog.getByRole("textbox").fill("Check the feature.");
     await dialog.getByRole("button", { name: "Start task" }).click();
     await expect(printed).toHaveCount(2);
@@ -1352,7 +1462,7 @@ test("a change made after steering still references the approved task", async ()
     await expect(change.locator("summary")).toContainText(task);
     await waitForTimelineLayout(page);
     await change.getByRole("button", { name: "Request fix" }).click();
-    await expect(page.getByRole("dialog", { name: "Request a fix" }).locator("pre")).toContainText(
+    await expect(page.getByRole("region", { name: "Request a fix" }).locator("pre")).toContainText(
       task,
     );
   } finally {

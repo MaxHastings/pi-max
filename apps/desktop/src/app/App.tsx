@@ -321,8 +321,6 @@ export default function App() {
     snapshot?.suggestionPrompts.keepPriorContext ?? false,
     isTranscriptLoading || Boolean(transcriptFailed) || Boolean(snapshot?.suggestionPending),
   );
-  const onSuggest =
-    selectedSession?.archivedAt || selectedSessionRunning ? undefined : suggestions.open;
   const ready = !suggestions.pending && !selectedSessionModelOnboarding.requiresModelSelection;
   const threadSearch = useThreadSearch(
     timelinePaneRef,
@@ -1154,7 +1152,7 @@ export default function App() {
                     <GoalRow
                       api={api}
                       workspaceId={selectedWorkspace.id}
-                      onSuggest={ready ? onSuggest : undefined}
+                      onSuggest={ready ? suggestions.onSuggest : undefined}
                     />
                     {showSchemaSkewNotice && (
                       <SchemaSkewNotice
@@ -1165,7 +1163,8 @@ export default function App() {
                     <ConversationTimeline
                       key={selectedSessionKey}
                       transcript={pins.timeline}
-                      onSuggest={onSuggest}
+                      onSuggest={suggestions.onSuggest}
+                      proposal={ready ? suggestions.proposal : undefined}
                       running={selectedSessionRunning}
                       isTranscriptLoading={isTranscriptLoading}
                       transcriptFailed={transcriptFailed}
@@ -1178,9 +1177,7 @@ export default function App() {
                       onExtensionAction={runExtensionCardAction}
                       extensionToolLabels={extensionToolLabels}
                       workspacePath={selectedWorkspace.path}
-                      onForkFromMessage={
-                        selectedSession.status === "running" ? undefined : openForkModal
-                      }
+                      onForkFromMessage={selectedSessionRunning ? undefined : openForkModal}
                       scheduledOrigins={scheduledOrigins}
                       annotations={transcriptAnnotations}
                       platform={api?.platform ?? "linux"}
@@ -1419,7 +1416,6 @@ export default function App() {
           </Workbench>
         ) : null}
       </main>
-      {snapshot.activeView === "threads" && suggestions.taskDialog}
       <SidebarDrawerBackdrop drawer={sidebarDrawer} />
       {scheduledEditor ? (
         <ScheduledTaskEditor

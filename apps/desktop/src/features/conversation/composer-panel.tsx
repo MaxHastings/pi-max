@@ -170,6 +170,16 @@ export function ComposerPanel({
   const running = selectedSession.status === "running";
   const canSend = !discovering && hasComposerInput && !modelOnboarding.requiresModelSelection;
 
+  if (workflow.taskEditor && !selectedSession.archivedAt && !running) {
+    return (
+      <footer className="composer">
+        <div className="conversation conversation--composer">
+          {workflow.taskEditor}
+          {hasComposerInput && <span className="composer__hint">Your unsent chat is saved.</span>}
+        </div>
+      </footer>
+    );
+  }
   return (
     <footer className="composer" aria-busy={preparingTaskDraft}>
       <div className="conversation conversation--composer" inert={preparingTaskDraft}>

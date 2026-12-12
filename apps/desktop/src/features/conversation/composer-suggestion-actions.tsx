@@ -1,8 +1,14 @@
+import { createContext, type ReactNode } from "react";
+import type { useSuggestionActions } from "./use-suggestion-actions";
 import { WORKFLOW_ACTIONS, type ProjectSuggestionSource } from "../../../contracts/code-suggestion";
 import type { latestSuggestionTurn, SuggestionAction } from "../../../contracts/suggestion-turn";
 import { SparkIcon } from "../../ui/icons";
 
+export const ProposalContext =
+  createContext<ReturnType<typeof useSuggestionActions>["proposal"]>(undefined);
+
 export interface ComposerSuggestionWorkflow {
+  readonly taskEditor: ReactNode;
   readonly suggestion: ReturnType<typeof latestSuggestionTurn>;
   readonly pending: boolean;
   readonly error?: string;

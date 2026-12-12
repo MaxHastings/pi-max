@@ -8,10 +8,17 @@ import type { PiDesktopApi } from "../../../contracts/ipc";
 import {
   discoveryReference,
   latestSuggestionTurn,
+  suggestedTask,
   type SuggestionAction,
 } from "../../../contracts/suggestion-turn";
 import type { TimelineTranscriptItem } from "../../../contracts/timeline-types";
-import { TaskDraftDialog } from "./task-draft-dialog";
+import { TaskDraft } from "./task-draft";
+
+interface Draft {
+  readonly target: PrepareTaskDraftInput;
+  readonly initialText?: string;
+  readonly saved: { current: string | undefined };
+}
 
 export function useSuggestionActions(
   api: PiDesktopApi | undefined,
@@ -19,7 +26,7 @@ export function useSuggestionActions(
   transcript: readonly TimelineTranscriptItem[],
   jumpToLatest: () => void,
   active: boolean,
-  session: Pick<SessionSnapshot, "status" | "lastRunOutcome"> | null | undefined,
+  session: Pick<SessionSnapshot, "status" | "lastRunOutcome" | "archivedAt"> | null | undefined,
   keepPriorContext: boolean,
   unavailable: boolean,
 ) {
@@ -34,7 +41,32 @@ export function useSuggestionActions(
   const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(() => new Set());
   const reveal = useRef<{ key: string; lastId: string | undefined } | undefined>(undefined);
   const [failure, setFailure] = useState<{ key: string; detail: string }>();
-  const [taskDraft, setTaskDraft] = useState<PrepareTaskDraftInput & { initialText?: string }>();
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(() => new Map());
+  const draft = key ? drafts.get(key) : undefined;
+  const begin = useCallback(
+    (source: PrepareTaskDraftInput["source"], initialText?: string, text?: string) => {
+      if (!key || !target || !active || running || pending.current.has(key)) return;
+      setDrafts((current) =>
+        current.has(key)
+          ? current
+          : new Map(current).set(key, {
+              target: { ...target, source },
+              initialText,
+              saved: { current: text },
+            }),
+      );
+    },
+    [key, target, active, running],
+  );
+  function close() {
+    if (!key) return;
+    setDrafts((current) => {
+      if (current.get(key) !== draft) return current;
+      const next = new Map(current);
+      next.delete(key);
+      return next;
+    });
+  }
   const lastId = transcript.at(-1)?.id;
   useEffect(() => {
     const request = reveal.current;
@@ -43,9 +75,6 @@ export function useSuggestionActions(
       jumpToLatest();
     }
   }, [jumpToLatest, key, lastId]);
-  useEffect(() => {
-    setTaskDraft(undefined);
-  }, [active, key, running]);
 
   const send = useCallback(
     (action: SuggestionAction) => {
@@ -85,50 +114,52 @@ export function useSuggestionActions(
   );
   const open = useCallback(
     (source: ProjectSuggestionSource) => {
-      const { intent } = source;
-      if (intent === "create-task") {
-        if (active && target && key && !pending.current.has(key)) {
-          setTaskDraft({
-            ...target,
-            source: { location: source.location, passage: source.passage, quote: source.quote },
-          });
-        }
-      } else {
-        act({ action: "discover", source: { ...source, intent } });
-      }
+      if (draft) return;
+      const { intent, location, passage, quote } = source;
+      if (intent === "create-task") begin({ location, passage, quote });
+      else act({ action: "discover", source: { ...source, intent } });
     },
-    [act, active, key, target],
+    [act, begin, draft],
   );
+  const waiting = unavailable || (key !== undefined && pendingKeys.has(key));
+  const reference = useMemo(() => {
+    if (!suggestion) return;
+    const text = discoveryReference(transcript);
+    return text ? { quote: { kind: "discovery" as const, text } } : undefined;
+  }, [suggestion, transcript]);
+  const onSuggest = active && !session?.archivedAt && !running && !draft ? open : undefined;
+  const proposal = useMemo(() => {
+    const task = suggestedTask(suggestion);
+    if (!task || !onSuggest || waiting) return;
+    return {
+      ...task,
+      start: () => act({ action: "create-task", text: task.text, source: reference ?? {} }),
+      edit: () => begin(reference, task.text, task.text),
+      another: () => act({ action: "another", messageId: task.messageId }),
+    };
+  }, [suggestion, onSuggest, waiting, act, reference, begin]);
   return {
     act,
-    review: (initialText: string) => {
-      if (!target) return;
-      const text = discoveryReference(transcript);
-      setTaskDraft({
-        ...target,
-        initialText,
-        source: text ? { quote: { kind: "discovery", text } } : undefined,
-      });
-    },
+    review: (initialText: string) => begin(reference, initialText),
     open,
-    suggestion,
-    pending: unavailable || (key !== undefined && pendingKeys.has(key)),
+    onSuggest,
+    proposal,
+    suggestion: proposal ? undefined : suggestion,
+    pending: waiting,
     error: failure?.key === key ? failure?.detail : undefined,
-    taskDialog:
-      api &&
-      active &&
-      !running &&
-      taskDraft &&
-      target &&
-      taskDraft.workspaceId === target.workspaceId &&
-      taskDraft.sessionId === target.sessionId ? (
-        <TaskDraftDialog
+    taskEditor:
+      api && active && !running && draft ? (
+        <TaskDraft
+          key={key}
           api={api}
-          target={taskDraft}
-          initialText={taskDraft.initialText}
+          target={draft.target}
+          initialText={draft.initialText}
+          saved={draft.saved}
           keepPriorContext={keepPriorContext}
-          onClose={() => setTaskDraft((current) => (current === taskDraft ? undefined : current))}
-          onStart={(text) => send({ action: "create-task", source: taskDraft.source ?? {}, text })}
+          onClose={close}
+          onStart={(text) =>
+            send({ action: "create-task", source: draft.target.source ?? {}, text })
+          }
         />
       ) : null,
   };
