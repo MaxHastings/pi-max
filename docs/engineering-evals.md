@@ -84,6 +84,37 @@ the benchmark. Keep scripted approval rules and project-specific assumptions in
 `scripts/evals`. If an extra prompt, retry or tool adds time and complexity without
 a repeatable benefit on fresh work, prefer the simpler behavior.
 
+### Follow-up on approved task writes
+
+On December 12, 2026 we tried the [task write checks](architecture.md#build-and-maintain-conversation-turns)
+on macOS using live Electron, Qwen at low thinking and private Git copies of
+two locally installed packages. Each copy had staged and unstaged changes to
+the same README plus untracked notes. The app was visible with native focus
+unavailable. Each package's own `node test.js` passed before and after the
+approved change. Review showed only `test.js`. The staged diff, README and
+notes matched the originals afterward.
+
+- **pend 1.2.0.** Maintain suggested a test for the first error to arrive.
+  We clarified that the jobs should fail in reverse submission order. The
+  approved run used eight tool calls. macOS denied an attempted backup at
+  `/tmp/index.bak.js`. A later command in the same shell succeeded, so Pi
+  recorded a successful tool result. The agent then temporarily edited
+  `index.js` and restored it from Git. The file matched its starting contents,
+  but that approach could lose an existing edit. In a separate copy we changed
+  error handling to keep the last error. The new test failed as intended.
+- **glob-to-regexp 0.4.1.** With the revised default prompts, Build → Try this
+  produced an acceptable task for the documented case-insensitive flag.
+  The approved run used four tool calls. The new test failed in a separate
+  copy where we disabled that flag. Three subsequent Maintain requests
+  recognized that the direction was satisfied.
+
+The initial pend follow-up incorrectly claimed only one job failed. On the
+same completed code with a fresh profile and revised prompts, two Maintain
+requests stopped appropriately and the third repeated the false claim. These
+are observations on two small packages, with different tasks and approval
+wording. They cannot establish a change in average cost or accuracy. Review
+the actual tools and changes even when every tool reports success.
+
 ### Field trial with Pi-Max maintaining itself
 
 On December 12, 2026 we used Pi-Max at `c2b60540` on a private clone of that

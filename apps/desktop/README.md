@@ -25,7 +25,8 @@ how to try it and what remains unverified.
    These turns can inspect the checkout with read-only tools. Give me another keeps the
    conversation context. The default prompts ask Pi to make a few focused lookups
    relative to the project root. A blocked lookup gives Pi a way to try again inside the project.
-   If Pi can’t verify an obstacle, Maintain asks it to say so and recommend continuing with Build.
+   The default Maintain prompt asks Pi to stop without a task when the goal is met
+   or it can’t verify an obstacle.
    During discovery you can draft a message. Wait for the suggestion or stop the run to send it.
    Build, Maintain and Create task stay available beside the suggestion actions.
    If Build or Maintain finishes by printing a tool request without running a tool,
@@ -43,11 +44,16 @@ how to try it and what remains unverified.
    Select words in a message for **Build**, **Maintain** or **Create task** on just
    those words. Right-click a paragraph or list item to act on the passage. A heading
    can include the following block. **Task from reply** uses the whole answer.
-4. **Start task** sends the approved text with the configured instruction and enables the
-   session's normal tools. A new task thread takes its name from the approved text. The
+4. **Start task** sends the approved text with the configured instruction.
+   A new task thread takes its name from the approved text. The
    first approval also names a Build or Maintain thread that still has its original label.
-   The default instruction asks Pi to check the requested behavior and one nearby case
-   that could break, then say which checks passed, failed or remain unverified.
+   The default instruction asks Pi to preserve unrelated work and the Git index,
+   check the requested behavior and one nearby case, then report the results.
+   The built-in file editing tools check that writes stay in the checkout. On macOS,
+   the task's Bash commands can write to the checkout and a private temporary
+   directory available through `$TMPDIR`. Redirect external build caches there
+   if needed. Ordinary chat, extensions and shells on other platforms have
+   [different limits](../../docs/architecture.md#build-and-maintain-conversation-turns).
 5. While Pi works, type to **Queue for later** (Enter) or **Steer now** (Cmd/Ctrl + Enter).
    **Stop** stays available with a draft. Large finished file previews fold into the timeline.
    A **2×** or **3×** beside a shell command counts identical commands since your last

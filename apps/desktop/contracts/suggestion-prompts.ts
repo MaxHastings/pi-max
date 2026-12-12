@@ -6,12 +6,12 @@ export const DEFAULT_SUGGESTION_PROMPTS = {
   "refine-direction":
     "Clarify this project direction in no more than a few sentences. Preserve its intent.",
   "next-step": `Find one useful capability to add next for the current project direction. For an empty project, suggest a first step. ${discoveryScope}`,
-  maintain: `Given the current project direction, identify one source of friction worth fixing next. Explain which next step it blocks and suggest one small fix. If you cannot verify an obstacle, say so and recommend continuing with Build. ${discoveryScope}`,
+  maintain: `Check the current files for a concrete obstacle to the project direction. If the goal is met or you cannot verify a blocker, say so and stop without proposing a task. Otherwise explain what is blocked and suggest one small fix. ${discoveryScope}`,
   another: `Given the same context, suggest one different small step. ${proposal}`,
   prepare:
     "Turn this into one concise, actionable development task. Keep the original scope and include a way to verify the result.",
   start:
-    "Complete this task in the current project. Verify the requested behavior and check a nearby case that could break. Briefly report what changed, how I can try it and what passed, failed or went unchecked. Stop there.",
+    "Complete only this task. Preserve unrelated work and the Git index. Use the project for edits and the system temp directory via its environment variable for scratch work. Run focused checks for the requested behavior and one nearby case. Briefly report what changed, how I can try it and what passed, failed or went unchecked. Stop there.",
 };
 
 export type SuggestionPromptAction = keyof typeof DEFAULT_SUGGESTION_PROMPTS;
