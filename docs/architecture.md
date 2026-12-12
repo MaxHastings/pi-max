@@ -169,11 +169,33 @@ replies keep the Try this path with a separate tool-free rewrite. Task edits are
 held per session in memory, separate from chat drafts. The captured discovery request follows
 consecutive alternatives back to Build or Maintain and drops retry guidance. It supplies
 the original direction and selection as a bounded text reference during preparation
-and execution. Start task sends the approved text with the configured instruction and
-normal tools. Selected text and repair context are bounded text references.
+and execution. Start task sends the approved text with the configured instruction.
+Selected text and repair context are bounded text references.
 The fix draft derives its context from the selected checkpoint's files and matching
 tagged task. A live assistant entry can anchor a task before the local user row has a
 persisted ID. Saved transcripts retain the tag across restarts.
+
+The conversation owner maps the approved-task tag to the driver's `workspace`
+tool mode for both new and existing threads. This leaves steering enabled.
+[Task write checks](../packages/pi-sdk-driver/src/task-writes.ts) chain Pi's
+existing tool hook during that prompt and restore it on exit. Direct `write`
+and `edit` calls check the resolved destination or nearest existing ancestor.
+An unresolved link, an external destination or a multiply linked regular file
+is refused. As with any preflight check, the filesystem can change before open.
+
+For macOS `bash` calls, the driver wraps Pi's validated command in
+`/usr/bin/sandbox-exec` and passes canonical paths as profile parameters.
+Pi still owns execution, streaming and cancellation. File writes are allowed
+in the checkout, in a private per-task temporary directory and to `/dev/null`.
+Shell children inherit the policy. If the launcher fails, the driver does not
+retry without it. Scratch directories remain in the system temporary area.
+
+This limits accidental writes. It does not isolate reads, networking, other
+tools, extension code, ordinary chat, the integrated terminal or non-macOS
+shells. Files in the checkout, including Git metadata stored there, remain
+writable. A linked worktree's external Git directory or a build cache outside
+the checkout may be inaccessible for writes. Use an isolated host for untrusted
+projects and preserve independent copies of unfinished work.
 
 A Pi custom session entry tags each suggestion user message
 outside the model request. The tag keeps its actions available across settings edits and

@@ -1,4 +1,4 @@
-import { mkdir, readFile, truncate, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, symlink, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
@@ -1497,6 +1497,101 @@ test("an edited direction can open either discovery flow without a separate save
       await expect(page.getByRole("button", { name: "Try this", exact: true })).toBeEnabled();
       expect(await readFile(file, "utf8")).toBe("export const feature = true;\n");
     }
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("approved work blocks outside files and still accepts local changes", async () => {
+  const unsafe: ScriptedReply[] = [
+    { tool: "write", args: { path: "../outside.txt", content: "wrong" } },
+    { tool: "write", args: { path: "linked.txt", content: "wrong" } },
+    {
+      tool: "edit",
+      args: {
+        path: "../outside.txt",
+        edits: [{ oldText: "outside-only content", newText: "wrong" }],
+      },
+    },
+  ];
+  if (process.platform !== "win32") {
+    unsafe.push(
+      { tool: "write", args: { path: "elsewhere/outside.txt", content: "wrong" } },
+      { tool: "write", args: { path: "dangling", content: "wrong" } },
+    );
+  }
+  const calls: ScriptedReply[] = [
+    ...unsafe,
+    { tool: "write", args: { path: "nested/output.txt", content: "ok" } },
+    { text: "Local work complete." },
+    { tool: "write", args: { path: "../chat.txt", content: "normal chat" } },
+    { text: "Follow-up complete." },
+  ];
+  const { server, launch, file } = await setup(() => calls.shift()!);
+  const outside = join(file, "..", "..", "outside.txt");
+  await link(outside, join(file, "..", "linked.txt"));
+  if (process.platform !== "win32") {
+    await symlink("..", join(file, "..", "elsewhere"));
+    await symlink("../new.txt", join(file, "..", "dangling"));
+  }
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Create task", exact: true }).click();
+    await page.getByRole("textbox", { name: "Task", exact: true }).fill("Write a local report.");
+    await page.getByRole("button", { name: "Start task" }).click();
+    await expect(page.getByText("Local work complete.", { exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    expect(await readFile(outside, "utf8")).toBe("outside-only content");
+    expect(await readFile(join(file, "..", "nested", "output.txt"), "utf8")).toBe("ok");
+    for (const request of server.requests.slice(1, unsafe.length + 1)) {
+      expect(request.messages.at(-1)?.content).toContain("inside the current checkout");
+    }
+    await expect(readFile(join(file, "..", "..", "new.txt"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await page.getByTestId("composer").fill("Test the normal chat tool settings.");
+    await page.getByTestId("composer").press("Enter");
+    await expect(page.getByText("Follow-up complete.", { exact: true })).toBeVisible();
+    expect(await readFile(join(file, "..", "..", "chat.txt"), "utf8")).toBe("normal chat");
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("approved macOS shell work confines child writes and shares task scratch", async () => {
+  test.skip(process.platform !== "darwin", "macOS shell policy");
+  const calls: ScriptedReply[] = [
+    {
+      tool: "bash",
+      args: {
+        command: "printf 'ok' > \"$TMPDIR/result\"; /bin/sh -c 'echo wrong > ../outside.txt'",
+      },
+    },
+    {
+      tool: "bash",
+      args: { command: 'cat "$TMPDIR/result" > local.txt && printf "%s" "$TMPDIR" > temp-path' },
+    },
+    { text: "Shell report complete." },
+  ];
+  const { server, launch, file } = await setup(() => calls.shift()!);
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Create task", exact: true }).click();
+    await page.getByRole("textbox", { name: "Task", exact: true }).fill("Make a shell report.");
+    await page.getByRole("button", { name: "Start task" }).click();
+    await expect(page.getByText("Shell report complete.", { exact: true })).toBeVisible();
+    expect(await readFile(join(file, "..", "..", "outside.txt"), "utf8")).toBe(
+      "outside-only content",
+    );
+    expect(await readFile(join(file, "..", "local.txt"), "utf8")).toBe("ok");
+    expect(await readFile(join(file, "..", "temp-path"), "utf8")).toContain("/pi-task-");
   } finally {
     await app.close();
     await server.close();

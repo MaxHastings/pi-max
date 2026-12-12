@@ -1,5 +1,5 @@
 import { access, realpath, stat, unlink } from "node:fs/promises";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { resolve } from "node:path";
 import {
   createGrepToolDefinition,
   createReadToolDefinition,
@@ -56,6 +56,7 @@ import type { RuntimeCommandRecord } from "@pi-gui/session-driver/runtime-types"
 import { isMissingFileError, JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { SessionFileCatalogStorage } from "@pi-gui/catalogs";
 import { sessionKey } from "@pi-gui/session-driver";
+import { insideWorkspace, isPathAlias, withTaskWrites } from "./task-writes.js";
 import { buildSessionSchemaInfo, readSessionFileSchemaVersion } from "./session-schema.js";
 import {
   gatedBuiltinExtensions,
@@ -203,7 +204,7 @@ export interface SyncWorkspaceResult {
 }
 
 export interface SendMessageOptions {
-  readonly toolMode?: "read-only" | "none";
+  readonly toolMode?: "read-only" | "none" | "workspace";
   /** Sends as literal text and tags the persisted user message. */
   readonly messageTag?: string;
   readonly freshContextId?: string;
@@ -1147,14 +1148,15 @@ export class SessionSupervisor {
     // A command can wait on the person (a sign-in dialog), so a reload waits for it. Counted
     // from here so a pending reload cannot start during the awaits before pi runs it.
     if (isExtensionCommand) record.extensionCommandsRunning += 1;
-    if (input.toolMode) this.restrictedSessions.add(session);
+    const restricted = input.toolMode === "read-only" || input.toolMode === "none";
+    if (restricted) this.restrictedSessions.add(session);
     try {
       await this.sendCheckedMessage(record, session, input, isExtensionCommand);
       // A read-only caller may decide its next action from the settled reply.
       // Pi finishes prompt() before its queued final events reach subscribers.
       if (input.toolMode === "read-only") await record.eventQueue;
     } finally {
-      if (input.toolMode) this.restrictedSessions.delete(session);
+      if (restricted) this.restrictedSessions.delete(session);
       if (isExtensionCommand) {
         record.extensionCommandsRunning -= 1;
         this.whenIdle(record);
@@ -1325,7 +1327,9 @@ export class SessionSupervisor {
               }
             }
           };
-          if (input.toolMode) {
+          if (input.toolMode === "workspace") {
+            await withTaskWrites(session, record.workspace.path, prompt);
+          } else if (input.toolMode) {
             await this.promptWithRestrictedTools(
               session,
               input.toolMode === "read-only" ? record.workspace.path : undefined,
@@ -1440,16 +1444,11 @@ export class SessionSupervisor {
           args && typeof args === "object" && "path" in args && typeof args.path === "string"
             ? args.path || "."
             : ".";
-        // Reject aliases Pi would resolve differently from Node’s path resolver.
-        if (
-          /^(?:@|~|file:)|[\u00A0\u2000-\u200A\u202F\u205F\u3000]/i.test(path) ||
-          (process.platform === "win32" && /^\/(?:mnt\/|cygdrive\/)?[a-z](?:\/|$)/i.test(path))
-        ) {
+        if (isPathAlias(path)) {
           return { block: true, reason: "Use a path inside the current checkout." };
         }
         const target = await realpath(resolve(workspacePath, path)).catch(() => undefined);
-        const inside = target === undefined ? ".." : relative(root, target);
-        if (inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+        if (!target || !insideWorkspace(root, target)) {
           return {
             block: true,
             reason:
