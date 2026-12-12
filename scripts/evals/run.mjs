@@ -15,6 +15,7 @@ const { values } = parseArgs({
     example: { type: "boolean" },
     candidate: { type: "string" },
     list: { type: "boolean" },
+    "maintain-first": { type: "boolean" },
   },
 });
 if (values.list) {
@@ -24,6 +25,8 @@ if (values.list) {
   process.exit(0);
 }
 const workflow = values.task ? values.task === readingList.id : values.suite === "workflow";
+if (values["maintain-first"] && !workflow)
+  throw Error("--maintain-first requires the workflow suite");
 const selected = workflow
   ? [readingList]
   : tasks.filter((task) => {
@@ -76,6 +79,7 @@ const config = {
   example: !!values.example,
   candidate,
   workflow,
+  maintainFirst: !!values["maintain-first"],
   arms: candidate ? ["pi-max", "candidate"] : workflow ? ["pi-max"] : ["pi", "pi-max"],
   tasks: selected.map((t) => t.id),
   commit: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),

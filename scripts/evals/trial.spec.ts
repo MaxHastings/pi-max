@@ -161,7 +161,7 @@ async function desktop(
     if (config.workflow) {
       const began = Date.now();
       try {
-        const status = await runWorkflow(page, cwd, dir, budget);
+        const status = await runWorkflow(page, cwd, dir, budget, config.maintainFirst);
         return { status, elapsed: Date.now() - began };
       } finally {
         if (await page.getByRole("button", { name: "Stop run" }).isVisible())

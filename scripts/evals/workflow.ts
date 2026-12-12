@@ -24,7 +24,13 @@ function snapshot(dir: string) {
   return files;
 }
 
-export async function runWorkflow(page: Page, cwd: string, dir: string, budget: number) {
+export async function runWorkflow(
+  page: Page,
+  cwd: string,
+  dir: string,
+  budget: number,
+  maintainFirst: boolean,
+) {
   const log: object[] = [];
   function record(event: object) {
     log.push(event);
@@ -38,8 +44,9 @@ export async function runWorkflow(page: Page, cwd: string, dir: string, budget: 
   const retry = actions.getByRole("button", { name: "Retry", exact: true });
   const proposal = page.getByRole("region", { name: "Suggested task" }).last();
   let checks = grade(readingList, cwd);
-  record({ event: "start", checks });
-  for (const [index, stage] of readingList.stages.entries()) {
+  const stages = maintainFirst ? [...readingList.stages].reverse() : readingList.stages;
+  record({ event: "start", checks, order: stages.map((stage) => stage.action) });
+  for (const [index, stage] of stages.entries()) {
     const { action, direction } = stage;
     // Allow one extra round for a failed or incomplete implementation.
     for (let round = 1; round <= 3 && remaining(stage, checks).length; round++) {
