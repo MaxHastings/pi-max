@@ -105,7 +105,7 @@ export async function runWorkflow(page: Page, cwd: string, dir: string, budget: 
       }
       expect(snapshot(cwd), "no edits before approval").toEqual(before);
       await start.click();
-      await expect(users.last()).toContainText(approved);
+      await expect(users.last()).toContainText("Approved task");
       await expect(stop).toBeVisible();
       await stop.waitFor({ state: "hidden", timeout: budget });
       const prior = checks;

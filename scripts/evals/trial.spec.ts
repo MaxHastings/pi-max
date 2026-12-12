@@ -249,10 +249,23 @@ for (let trial = 1; trial <= config.trials; trial++) {
             { mode: 0o600 },
           );
           const metrics = measure(entries, provider, model, thinking);
-          if (!config.workflow && arm !== "pi" && status === "finished") {
-            const expected = approvedTask(candidate ?? DEFAULT_SUGGESTION_PROMPTS.start, prompt);
-            const first = entries.find((e) => e.type === "message" && e.message.role === "user");
-            if (first?.message.content[0]?.text !== expected) {
+          if (arm !== "pi" && status === "finished") {
+            const approvals: string[] = config.workflow
+              ? JSON.parse(readFileSync(join(dir, "workflow.json"), "utf8"))
+                  .filter((e: { event: string }) => e.event === "graded")
+                  .map((e: { approved: string }) => e.approved)
+              : [prompt];
+            const actual = entries
+              .filter((e) => e.type === "message" && e.message.role === "user")
+              .map((e) => e.message.content[0]?.text)
+              .filter((text) => text?.includes("\n\nApproved task\n\n"));
+            if (
+              actual.length !== approvals.length ||
+              approvals.some(
+                (text, i) =>
+                  actual[i] !== approvedTask(candidate ?? DEFAULT_SUGGESTION_PROMPTS.start, text),
+              )
+            ) {
               console.error("Start task message did not match the assigned prompt");
               status = "error";
             }
