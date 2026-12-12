@@ -47,8 +47,10 @@ how to try it and what remains unverified.
 4. **Start task** sends the approved text with the configured instruction.
    A new task thread takes its name from the approved text. The
    first approval also names a Build or Maintain thread that still has its original label.
-   The default instruction asks Pi to preserve unrelated work and the Git index,
-   check the requested behavior and one nearby case, then report the results.
+   The default instruction asks Pi to start with named files, preserve unrelated work
+   and the Git index, and follow your verification plan. With no plan, Pi should
+   run the smallest check covering the change and one nearby case. It should retry
+   a failed action only after something relevant changes. Saved prompts still apply.
    At approval, Pi checks Git for staged, unstaged and non-ignored untracked files.
    The built-in tools refuse whole-file writes to those paths. Pi can still
    use `edit` to change matching text, so check the affected lines in Review.

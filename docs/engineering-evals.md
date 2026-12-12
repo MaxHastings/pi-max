@@ -84,6 +84,86 @@ the benchmark. Keep scripted approval rules and project-specific assumptions in
 `scripts/evals`. If an extra prompt, retry or tool adds time and complexity without
 a repeatable benefit on fresh work, prefer the simpler behavior.
 
+### Where time went in live engineering tasks
+
+On December 12, 2026 the [offline turn analysis](#finding-slow-or-repetitive-turns)
+reproduced 412 tool results and 22 reported errors across the Pi-Max, Linux and
+same-file pend trials below. Only five calls repeated the arguments of an
+earlier call in the same turn. Two repeated failed reads. The Pi-Max trial spent
+390 of its 690 active seconds in two approvals, including 93 seconds running
+the entire suggestion spec after the evaluator had taken responsibility for
+Electron verification. Different searches can also serve the same purpose,
+so exact repeats alone undercount wasted work.
+
+We compared the default Start task instruction at `862ec8d7` with the
+[new default](../apps/desktop/contracts/suggestion-prompts.ts) in live macOS
+Electron using `qwen4-35b-a3b-gsq-rco-iq3_xxs` on low thinking. The app was
+visible without native focus. Each run used a private profile and a fresh
+Git copy with staged and unstaged edits to the same notes file. Each project
+ran twice per configuration, reversing the order on the second pass.
+
+1. Use Build, edit the suggested task to fixed wording, start it and open Review.
+2. Ask Maintain about the completed goal. Change direction with Save & Maintain,
+   edit the next task to fixed wording, start it and open Review again.
+3. Compare the saved approvals to their assigned instructions. Independently
+   check behavior, the staged diff, the notes file and the final patch.
+
+For yocto-queue 0.1.0 we added a non-consuming peek method and declaration,
+then addressed retention of the final dequeued value. Checks covered empty
+and repeated reads, falsy values, iteration, partial and complete drain,
+reuse and TypeScript return types. For semver 7.8.5 we added an opt-in CLI
+flag to print distinct versions, then documented reverse ordering. Checks
+covered normalized duplicates, defaults, reverse order, ranges and help.
+
+| Measure                                    | Earlier Start task | Focused Start task |
+| ------------------------------------------ | -----------------: | -----------------: |
+| Median time to first direct edit           |             4.24 s |             3.23 s |
+| Median time from last direct edit to reply |             3.93 s |             2.32 s |
+| Median approved turn                       |             8.40 s |             6.37 s |
+| Total time in eight approved turns         |             73.4 s |             51.1 s |
+| Tool results in approved turns             |                 46 |                 37 |
+| Total time across four journeys            |            158.2 s |            146.3 s |
+| Tool results across four journeys          |                123 |                116 |
+| Reported tool errors across four journeys  |                  2 |                  1 |
+
+All eight journeys passed the independent checks and preserved the notes
+and staged diff. The focused version was faster on six of eight approvals
+and three of four journeys. The second semver journey took 38.9 seconds
+with the new wording and 35.4 seconds with the old wording. The journey
+clock runs from the first Build action through opening the final Review
+file list, including scripted edits, screenshots and direction changes.
+It excludes human reading time and independent verification.
+
+Keep the focused Start task instruction. It asks Pi to start with named
+files and respect the engineer's verification plan. Execution accounted for
+most of the observed improvement. Discovery varied even though its prompt
+was unchanged. One follow-up spent 17.9 seconds investigating an additional
+README change after the CLI behavior worked. Across the two arms, discovery
+read the unrelated notes directly on 19 of 24 turns. No exact calls repeated
+within a turn. These small trials do not measure real rewrite frequency or
+establish a speedup for larger projects.
+
+In a separate reading-list comparison each run generated its own proposals.
+The earlier default took 49.4 seconds and the new one took 44.8 seconds. Both
+completed four approvals and four reviews with no regressions or declines.
+
+**Fresh project check.** With the rebuilt desktop and a fresh profile, we
+accepted Maintain's proposal unchanged in word-wrap 1.2.5. The saved request
+matched the new default. The approved turn took 4.3 seconds and three tools.
+Review isolated a one-line separator fix in a file with staged and unstaged
+edits. Both edits and an untracked note survived. Six independent checks
+covered empty, omitted and custom separators with and without indentation.
+Maintain then reported that the direction was met and proposed no more work.
+
+**Discovery experiment.** We separately asked Maintain to start with the
+most likely source or named symbol, expand only for a specific question,
+skip unrelated notes and stop when the evidence answered the direction.
+Both versions recognized working week parsing in ms 2.1.3 and stale-save
+protection in Pi-Max. Both found asymmetric negative rounding and line
+break loss in saved directions. The alternative took 26.5 active seconds
+and 24 tools versus 19.8 seconds and 21 tools. One task switched to Russian
+despite the English request. Keep the current Maintain instruction.
+
 ### Follow-up on approved task writes
 
 On December 12, 2026 we tried the [task write checks](architecture.md#build-and-maintain-conversation-turns)
