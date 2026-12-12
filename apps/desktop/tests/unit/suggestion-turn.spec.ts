@@ -5,6 +5,7 @@ import {
   retrySuggestionPrompt,
   isUntitledDiscovery,
   latestSuggestionTurn,
+  suggestedTask,
   SUGGESTION_MESSAGE_TAGS,
 } from "../../contracts/suggestion-turn";
 
@@ -27,6 +28,34 @@ test("printed tool calls offer retry while tagged turns with arbitrary wording r
   };
   expect(latestSuggestionTurn([previousRequest, reply])?.retry).toBe(false);
   expect(latestSuggestionTurn([message("user", prompt.text), reply])).toBeUndefined();
+});
+
+test("only a single explicit final task from settled discovery offers direct approval", () => {
+  const prompt = { ...message("user", "Explore"), messageTag: SUGGESTION_MESSAGE_TAGS.maintain };
+  const turn = (text: string) =>
+    latestSuggestionTurn([prompt, message("assistant", text)], "completed");
+  expect(suggestedTask(turn("Reason.\r\n\r\nTask: Check a file. "))).toEqual({
+    messageId: "assistant",
+    reason: "Reason.",
+    text: "Check a file.",
+  });
+  for (const reply of [
+    "What next?",
+    "Task: ",
+    "Task: Restart?",
+    "Task: a\nTask: b",
+    "Task: first\nthen more",
+    "Task: <tool_call>",
+    "Task: " + "a".repeat(16001),
+  ]) {
+    expect(suggestedTask(turn(reply))).toBeUndefined();
+  }
+  const valid = message("assistant", "Task: Change something.");
+  expect(suggestedTask(latestSuggestionTurn([message("user", "chat"), valid]))).toBeUndefined();
+  expect(suggestedTask(latestSuggestionTurn([prompt, valid], "stopped"))).toBeUndefined();
+  expect(
+    suggestedTask(latestSuggestionTurn([prompt, { ...valid, incomplete: true }])),
+  ).toBeUndefined();
 });
 
 test("a suggestion before the latest fresh context is no longer actionable", () => {

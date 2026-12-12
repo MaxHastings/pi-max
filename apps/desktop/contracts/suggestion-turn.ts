@@ -127,6 +127,25 @@ export function printedToolCall(text: string): boolean {
   return /^\s*(?:<tool_call\b|<function=)/i.test(text);
 }
 
+/** Only an explicit, complete proposal can skip the rewrite. Keep free-form replies editable. */
+export function suggestedTask(turn: ReturnType<typeof latestSuggestionTurn>) {
+  if (!turn?.reply || turn.retry || turn.preparedTask) return;
+  const text = turn.reply.text.trimEnd();
+  const lines = text.split(/\r?\n/);
+  const last = lines.pop() ?? "";
+  const match = /^Task:[ \t]+(.+)$/i.exec(last);
+  const task = match?.[1]?.trim();
+  if (
+    !task ||
+    task.length > MAX_TASK_DRAFT_LENGTH ||
+    /[?？]$/.test(task) ||
+    /<tool_call\b|<function=|```|~~~/i.test(text) ||
+    lines.some((line) => /^\s*Task:/i.test(line))
+  )
+    return;
+  return { messageId: turn.reply.id, reason: lines.join("\n").trimEnd(), text: task };
+}
+
 const TOOL_CALL_GUIDANCE =
   "Call the tools listed for this turn by their exact names. If workspace_read is listed, call workspace_read with the relative file path. Return your recommendation in plain language. Do not print tool requests.";
 
