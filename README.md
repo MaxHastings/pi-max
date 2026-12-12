@@ -14,7 +14,7 @@ Maintain spots the obstacle. After the fix, you can remove one block and put it 
 
 ## Download Pi-Max
 
-**[Download the Apple Silicon Mac preview (.dmg)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.3/Pi-Max-1.0.2-preview.3-arm64.dmg)** · [Release notes and SHA-256](https://github.com/MaxHastings/pi-max/releases/tag/pi-max-v1.0.2-preview.3)
+**[Download the Apple Silicon Mac preview (.dmg)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.4/Pi-Max-1.0.2-preview.4-arm64.dmg)** · [Release notes and SHA-256](https://github.com/MaxHastings/pi-max/releases/tag/pi-max-v1.0.2-preview.4)
 
 This preview is ad-hoc signed, without an Apple Developer ID signature or notarization.
 macOS may block it. Check the download against the release checksum or
@@ -45,13 +45,16 @@ in your local profile and shares it across the project’s worktrees.
 or **Try this** to turn the recommendation into a draft. You can also select a few words
 in a reply and choose **Create task** to focus on just that part.
 
-1. **Review the draft.** Edit it if needed. For the notes example, you might narrow the task to “Match titles
+1. **Review the draft.** Choose **Use original** to skip the wait for a rewrite.
+   For the notes example, you might narrow the task to “Match titles
    regardless of capitalization and add a test. Leave full-text search alone.”
 2. **Start task** gives Pi its normal tools to carry out the approved work. You can steer
-   it while it runs or queue a follow-up.
+   it while it runs or queue a follow-up. A count beside a repeated shell command
+   helps you see when Pi is retracing its steps.
 3. **Review** opens the diff captured for that turn. If the result needs work, **Request fix**
    prepares another draft with the affected files and the original task when available.
-   You decide when to start the correction.
+   You decide when to start the correction. If the project exceeds capture limits,
+   **View uncommitted changes** shows the current Git changes, including other work.
 
 Changing course? Edit **Project direction** and choose **Save & Build** or **Save & Maintain**.
 **Try this** and **Give me another** stay tied to the earlier suggestion until you ask for a new one.

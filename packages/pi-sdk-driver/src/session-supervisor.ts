@@ -1450,7 +1450,11 @@ export class SessionSupervisor {
         const target = await realpath(resolve(workspacePath, path)).catch(() => undefined);
         const inside = target === undefined ? ".." : relative(root, target);
         if (inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
-          return { block: true, reason: "Choose an existing path inside the current checkout." };
+          return {
+            block: true,
+            reason:
+              'Lookup blocked. Use "." for the project root or a relative path inside the current checkout. This does not establish that a file is missing.',
+          };
         }
         return beforeToolCall?.(context, signal);
       };

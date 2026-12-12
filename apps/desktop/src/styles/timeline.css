@@ -942,6 +942,12 @@
   border-bottom: 1px solid var(--line);
 }
 
+.turn-changes__header:only-child {
+  border-bottom: 0;
+  color: var(--muted-strong);
+  font-size: 13px;
+}
+
 .turn-changes__task {
   padding: 10px 14px;
   color: var(--muted-strong);

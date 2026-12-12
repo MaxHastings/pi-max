@@ -24,6 +24,41 @@ function tool(id: string, seconds: number): TranscriptMessage {
 const ids = (transcript: readonly TranscriptMessage[], lastTurnRunning = false) =>
   buildDisplayTimelineItems(transcript, { lastTurnRunning }).map((item) => item.id);
 
+test("counts interleaved exact commands per prompt, ignoring partial arguments and identical labels", () => {
+  const bash = (id: string, command: string, partial = false) => ({
+    kind: "tool" as const,
+    id,
+    callId: id,
+    toolName: "bash",
+    input: { command },
+    ...(partial ? { inputStreaming: true as const } : {}),
+    label: "Ran bash…",
+    status: "success" as const,
+    createdAt: at(0),
+  });
+  const transcript = [
+    message("u1", "user", 0),
+    bash("a", "cat a"),
+    bash("b", "cat b"),
+    bash("c", "cat a"),
+    bash("d", "cat a", true),
+    bash("e", "cat a"),
+    message("u2", "user", 0),
+    bash("f", "cat a"),
+  ];
+  for (const lastTurnRunning of [true, false]) {
+    const rows = buildDisplayTimelineItems(transcript, { lastTurnRunning });
+    expect(rows.filter((item) => item.kind === "tool").map((item) => item.label)).toEqual([
+      "Ran bash…",
+      "Ran bash…",
+      "2× · Ran bash…",
+      "Ran bash…",
+      "3× · Ran bash…",
+      "Ran bash…",
+    ]);
+  }
+});
+
 test("the marker sits directly above the turn's final assistant reply", () => {
   const transcript = [
     message("u1", "user", 0),

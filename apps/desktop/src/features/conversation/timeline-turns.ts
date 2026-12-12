@@ -13,6 +13,13 @@ function isUserMessage(item: TimelineTranscriptItem | undefined): boolean {
   return item?.kind === "message" && item.role === "user";
 }
 
+function bashCommand(item: TimelineTranscriptItem | undefined) {
+  if (item?.kind !== "tool" || item.toolName !== "bash" || item.inputStreaming) return;
+  const input = item.input;
+  if (input && typeof input === "object" && "command" in input && typeof input.command === "string")
+    return input.command;
+}
+
 /**
  * Insert "Worked for Ns" turn markers, derived purely from real message/tool
  * timestamps. A turn begins at a user message and runs until the next user
@@ -43,6 +50,8 @@ export function buildDisplayTimelineItems(
   // Marker to emit immediately before the transcript item at that index.
   // Index `transcript.length` means "after the last item".
   const markersBefore = new Map<number, TimelineTurnMarker>();
+  const repeatedCommands = new Map<number, number>();
+  const counts = new Map<string, number>();
 
   for (let start = 0; start < transcript.length; start += 1) {
     const prompt = transcript[start];
@@ -50,9 +59,15 @@ export function buildDisplayTimelineItems(
       continue;
     }
 
+    // Compare complete commands, never the shortened labels. Keep every invocation expandable.
+    counts.clear();
     let end = start + 1;
-    while (end < transcript.length && !isUserMessage(transcript[end])) {
-      end += 1;
+    for (; end < transcript.length && !isUserMessage(transcript[end]); end++) {
+      const command = bashCommand(transcript[end]);
+      if (!command) continue;
+      const count = (counts.get(command) ?? 0) + 1;
+      counts.set(command, count);
+      if (count > 1) repeatedCommands.set(end, count);
     }
     if (end === transcript.length && options.lastTurnRunning) {
       break;
@@ -97,7 +112,12 @@ export function buildDisplayTimelineItems(
   }
 
   const cardsAfter = turnChangeCardPositions(transcript, options.turnChanges ?? []);
-  if (markersBefore.size === 0 && cardsAfter.size === 0 && !options.lastTurnRunning) {
+  if (
+    markersBefore.size === 0 &&
+    cardsAfter.size === 0 &&
+    repeatedCommands.size === 0 &&
+    !options.lastTurnRunning
+  ) {
     return transcript;
   }
 
@@ -109,7 +129,10 @@ export function buildDisplayTimelineItems(
       result.push(marker);
     }
     if (item) {
-      result.push(item);
+      const count = repeatedCommands.get(index);
+      result.push(
+        item.kind === "tool" && count ? { ...item, label: `${count}× · ${item.label}` } : item,
+      );
     }
     for (const { turn, task } of cardsAfter.get(index) ?? []) {
       result.push({ kind: "turn-changes", task, id: `turn-changes:${turn.checkpointId}`, turn });
@@ -155,6 +178,8 @@ function turnChangeCardPositions(
   for (const turn of turnChanges) {
     let index = lastIndex.get(turn);
     if (index === undefined) continue;
+    // A failed snapshot alone says nothing about edits. Keep discovery and ordinary chat quiet.
+    if (turn.captureIssue && !tasks.has(turn)) continue;
     while (index + 1 < transcript.length && !startsAnotherTurn(transcript[index + 1], turn)) {
       index += 1;
     }

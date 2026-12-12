@@ -5,7 +5,6 @@ import type {
   ChangeReviewFileStageInput,
   ChangeReviewFileStageResult,
   GetReviewInput,
-  ReviewCoverage,
   ReviewFileInput,
   ReviewFileResult,
   ReviewIssue,
@@ -29,30 +28,15 @@ import {
   type GitReviewSnapshot,
 } from "../platform/files/git-review";
 import { ReviewedStore } from "./reviewed-store";
-
-export interface ReviewCheckpoint {
-  readonly state: "available";
-  readonly checkpointId: string;
-  readonly checkoutId: string;
-  /** App-owned bare repository containing the captured trees. */
-  readonly repositoryPath: string;
-  readonly beforeTreeOid: string;
-  readonly afterTreeOid: string;
-  readonly capturedAt: string;
-  readonly coverage: ReviewCoverage;
-}
+import type { ListedTurnCheckpoint, ResolvedTurnCheckpoint } from "./checkpoint-store";
 
 export interface ReviewCheckpointSource {
   resolve(input: {
     readonly target: SessionRef;
     readonly checkoutId: string;
     readonly checkpointId?: string;
-  }): Promise<ReviewCheckpoint | ReviewIssue>;
-  listTurns?(target: SessionRef): Promise<readonly ListedTurn[]>;
-}
-
-export interface ListedTurn extends ReviewCheckpoint {
-  readonly entryIds: readonly string[];
+  }): Promise<ResolvedTurnCheckpoint | ReviewIssue>;
+  listTurns?(target: SessionRef): Promise<readonly ListedTurnCheckpoint[]>;
 }
 
 export interface ReviewOwnerOptions {
@@ -93,13 +77,19 @@ export class ReviewOwner {
       const turns = (await this.options.checkpoints?.listTurns?.(input.target)) ?? [];
       const summaries = await Promise.all(
         turns.map(async (turn): Promise<TurnChangeSummary | null> => {
-          try {
+          const { checkpointId, checkoutId, entryIds } = turn;
+          if (turn.state === "unavailable") {
             return {
-              checkpointId: turn.checkpointId,
-              checkoutId: turn.checkoutId,
-              entryIds: turn.entryIds,
-              files: await this.turnChangedFiles(turn),
+              checkpointId,
+              checkoutId,
+              entryIds,
+              captureIssue: turn.captureIssue,
+              files: [],
             };
+          }
+          try {
+            const files = await this.turnChangedFiles(turn);
+            return files.length ? { checkpointId, checkoutId, entryIds, files } : null;
           } catch {
             // One unreadable capture drops only its own card; its Review still reports why.
             return null;
@@ -108,14 +98,14 @@ export class ReviewOwner {
       );
       return {
         state: "available",
-        turns: summaries.filter((turn): turn is TurnChangeSummary => Boolean(turn?.files.length)),
+        turns: summaries.filter((turn) => turn !== null),
       };
     } catch (error: unknown) {
       return failed(error);
     }
   }
 
-  private turnChangedFiles(turn: ListedTurn): Promise<readonly TurnChangedFile[]> {
+  private turnChangedFiles(turn: ResolvedTurnCheckpoint): Promise<readonly TurnChangedFile[]> {
     let files = this.turnFiles.get(turn.checkpointId);
     if (!files) {
       files = summarizeGitTreeChanges(turn.repositoryPath, turn.beforeTreeOid, turn.afterTreeOid);

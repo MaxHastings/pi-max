@@ -85,7 +85,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     const stop = page.getByRole("button", { name: "Stop run" });
     const file = join(workspace, "app.ts");
     const before = await readFile(file, "utf8");
-    const measure = async (name: string, button: Locator, prompt: RegExp) => {
+    const measure = async (name: string, button: Locator, prompt: string | RegExp) => {
       const startedAt = performance.now();
       const corrections = users.filter({ hasText: "Do not print tool requests." });
       const initialCorrections = await corrections.count();
@@ -141,7 +141,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await measure(
       "another",
       choices.getByRole("button", { name: "Give me another" }),
-      /suggest another direction/,
+      DEFAULT_SUGGESTION_PROMPTS.another,
     );
     await expect(draft).toHaveValue("Keep this draft.");
     expect(await readFile(file, "utf8")).toBe(before);

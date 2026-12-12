@@ -355,7 +355,7 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
     expect(providerPrompt()).toContain("\n\nFocus on this directory: src/nested");
     await choices.getByRole("button", { name: "Try this" }).click();
     const review = window.getByRole("dialog", { name: "Review task" });
-    await expect(review.getByRole("button", { name: "Use original" })).toBeEnabled();
+    await expect(review.getByRole("alert")).toContainText("returned the original");
     await review.getByText("Discovery context included with task").click();
     await expect(review.locator("pre").last()).toContainText("Focus on this directory: src/nested");
     expect(provider.requests.at(-1)?.messages.at(-2)?.content).toContain(

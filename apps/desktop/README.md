@@ -7,7 +7,7 @@ On an Apple Silicon Mac, run `pnpm --filter @pi-gui/desktop run package:preview`
 repository root to build a Pi-Max DMG. The command prints its output directory under
 `.artifacts`. This preview uses ad-hoc signing and skips notarization. Its update checker
 reads published releases from MaxHastings/pi-max, including tags like
-`pi-max-v1.0.2-preview.3`. The inherited stable release workflow uses separate `v` tags.
+`pi-max-v1.0.2-preview.4`. The inherited stable release workflow uses separate `v` tags.
 
 macOS is the primary desktop UI verification target. Pull-request CI runs the Core suite on Linux under Xvfb and pushes to `main` run it on macOS; Windows CI validates packaging only. The Linux run does not establish native macOS behavior.
 
@@ -23,8 +23,8 @@ how to try it and what remains unverified.
    **Save & Maintain** starts discovery with the updated direction.
 2. Choose **Build** to add a capability or **Maintain** to remove a specific obstacle.
    These turns can inspect the checkout with read-only tools. Give me another keeps the
-   conversation context. The default Build and Maintain prompts ask Pi to inspect relevant
-   source with up to three tool calls. This is editable guidance, not an enforced limit.
+   conversation context. The default prompts ask Pi to make a few focused lookups
+   relative to the project root. A blocked lookup gives Pi a way to try again inside the project.
    If Pi can’t verify an obstacle, Maintain asks it to say so and recommend continuing with Build.
    During discovery you can draft a message. Wait for the suggestion or stop the run to send it.
    Build, Maintain and Create task stay available beside the suggestion actions.
@@ -32,20 +32,27 @@ how to try it and what remains unverified.
    Pi GUI retries once with the original scope and read-only tools. A second failure
    leaves **Retry** up to you. Stop cancels automatic recovery.
 3. **Try this** prepares one editable task with a separate tool-free request. Expand
-   the original recommendation or the discovery context to check the scope. Start task
-   waits for preparation. If the rewrite fails or repeats the recommendation, choose
-   **Retry** or **Use original**. Neither starts work. Review or edit the draft first.
+   the original recommendation or the discovery context to check the scope. Choose
+   **Use original** at any time during preparation to edit the recommendation immediately.
+   A late rewrite cannot replace it. **Retry** is available if preparation fails.
+   Only **Start task** approves the work.
    Select words in a message for **Build**, **Maintain** or **Create task** on just
    those words. Right-click a paragraph or list item to act on the passage. A heading
    can include the following block. **Task from reply** uses the whole answer.
 4. **Start task** sends the approved text with the configured instruction and enables the
    session's normal tools. A new task thread takes its name from the approved text. The
    first approval also names a Build or Maintain thread that still has its original label.
+   The default instruction asks Pi to check the requested behavior and one nearby case
+   that could break, then say which checks passed, failed or remain unverified.
 5. While Pi works, type to **Queue for later** (Enter) or **Steer now** (Cmd/Ctrl + Enter).
    **Stop** stays available with a draft. Large finished file previews fold into the timeline.
+   A **2×** or **3×** beside a shell command counts identical commands since your last
+   message. You can expand each call separately. Repetition can be useful when testing a fix.
 6. **Review** opens the captured diff for that change. **Request fix** opens a draft with
    the captured file list and the original approved task when available. Review the reference,
    describe what went wrong and start the correction when ready. Cancel leaves the chat draft intact.
+   If a task exceeds the snapshot limits or capture is interrupted, **View uncommitted changes**
+   opens the current checkout. It can include unrelated edits and omit work already committed.
 
 Settings → Prompts controls each stage. Build, Maintain and Start task default to fresh
 model context. The transcript remains visible. Keep prior context changes what the next

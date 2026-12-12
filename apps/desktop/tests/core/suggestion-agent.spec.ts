@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
@@ -15,6 +15,7 @@ import {
   makeGitWorkspace,
   makeUserDataDir,
   openNewThreadSurface,
+  reviewScopeButton,
   selectSession,
   selectSidePanel,
   waitForTimelineLayout,
@@ -782,10 +783,9 @@ test("fresh suggestion contexts stay in one thread and Keep prior context surviv
     expect(preserved?.messages).not.toContainEqual({ role: "user", content: keepMarker });
     await resumed.getByRole("button", { name: "Try this" }).click();
     const review = page.getByRole("dialog", { name: "Review task" });
-    await expect(review.getByRole("button", { name: "Use original" })).toBeEnabled();
+    await expect(review.getByRole("alert")).toContainText("returned the original");
     const cleanup = server.requests.at(-1)!;
     expect(cleanup.messages.map((m) => m.role)).toEqual(["system", "user", "user"]);
-    await expect(review.getByRole("alert")).toContainText("returned the original");
     await expect(review.getByRole("button", { name: "Start task" })).toBeDisabled();
     await review.getByRole("button", { name: "Use original" }).click();
     await expect(review.getByRole("textbox")).toHaveValue(response);
@@ -802,6 +802,42 @@ test("fresh suggestion contexts stay in one thread and Keep prior context surviv
       page.locator(".timeline-summary").filter({ hasText: "Fresh context" }),
     ).toHaveCount(2);
   } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("Use original skips a slow rewrite and only the approved wording starts work", async () => {
+  const held = deferred();
+  const { server, launch } = await setup((request) => {
+    if (requestText(request) === response) return { text: cleaned, finishAfter: held.promise };
+    return { text: response };
+  });
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Build", exact: true }).click();
+    await page.getByRole("button", { name: "Try this", exact: true }).click();
+    const review = page.getByRole("dialog", { name: "Review task" });
+    await expect.poll(() => server.requests.length).toBe(2);
+    await expect(review.getByRole("button", { name: "Start task" })).toBeDisabled();
+    await review.getByRole("button", { name: "Use original" }).click();
+    const draft = review.getByRole("textbox");
+    await expect(draft).toHaveValue(response);
+    await expect(draft).toBeFocused();
+    await expect(review.getByRole("status")).toBeEmpty();
+    expect(server.requests).toHaveLength(2);
+    const mine = "Remember just the last file.";
+    await draft.fill(mine);
+    held.open();
+    await review.getByRole("button", { name: "Start task" }).click();
+    await expect
+      .poll(() => requestText(server.requests.at(-1)!))
+      .toBe(approvedTask(DEFAULT_SUGGESTION_PROMPTS.start, mine));
+    expect(server.requests).toHaveLength(3);
+  } finally {
+    held.open();
     await app.close();
     await server.close();
   }
@@ -893,6 +929,31 @@ test("the whole reply action keeps the instruction and later details together", 
     expect(requestText(server.requests.at(-1)!)).toBe(longReply);
     await dialog.getByRole("button", { name: "Cancel" }).click();
     expect(server.requests).toHaveLength(2);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("a blocked discovery search explains how to recover inside the project", async () => {
+  const { server, launch, file } = await setup((request) => {
+    const tools = request.messages.filter((message) => message.role === "tool");
+    if (!tools.length) return { tool: "find", args: { path: "..", pattern: "**/*.ts" } };
+    if (tools.length === 1) return { tool: "ls", args: { path: "." } };
+    return { text: "Finished inspecting the project." };
+  });
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Build", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Try this", exact: true })).toBeEnabled();
+    const results = server.requests.at(-1)!.messages.filter((message) => message.role === "tool");
+    expect(results[0]?.content).toContain('Use "." for the project root');
+    expect(results[0]?.content).not.toContain("outside.txt");
+    expect(results[1]?.content).toContain("feature.ts");
+    expect(server.requests.every((request) => !request.toolNames.includes("write"))).toBe(true);
+    expect(await readFile(file, "utf8")).toBe("export const feature = true;\n");
   } finally {
     await app.close();
     await server.close();
@@ -1182,6 +1243,79 @@ test("message-scoped discovery stays with its thread and Stop cancels its real r
     expect(requestText(retried)).toBe(original);
     expect(retried.toolNames).toContain("read");
     expect(retried.toolNames).not.toContain("write");
+  } finally {
+    held.open();
+    await app.close();
+    await server.close();
+  }
+});
+
+test("an oversized checkout offers live Git changes after approval without claiming an exact diff", async ({}, info) => {
+  const { server, launch, file } = await setup((request) =>
+    request.messages.at(-1)?.role === "tool"
+      ? { text: "Updated feature.ts." }
+      : { tool: "write", args: { path: "feature.ts", content: "export const feature = false;\n" } },
+  );
+  const unrelated = join(file, "..", "existing.bin");
+  await writeFile(unrelated, "");
+  await truncate(unrelated, 17 * 1024 * 1024);
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Create task", exact: true }).click();
+    await page.getByRole("textbox", { name: "Task", exact: true }).fill("Turn off the feature.");
+    await page.getByRole("button", { name: "Start task" }).click();
+    await expect(page.getByText("Updated feature.ts.", { exact: true })).toBeVisible();
+    const fallback = page.getByRole("region", { name: "Task diff unavailable" });
+    await expect(fallback).toContainText("capture limit");
+    await expect(fallback).toContainText("other work");
+    await expect(page.getByTestId("turn-changes")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Request fix" })).toHaveCount(0);
+    await waitForTimelineLayout(page);
+    await page.screenshot({ path: info.outputPath("capture-limit.png") });
+    await fallback.getByRole("button", { name: "View uncommitted changes" }).click();
+    await expect(reviewScopeButton(page)).toHaveText("Uncommitted");
+    await expect(page.locator('.diff-panel__file[data-file-path="feature.ts"]')).toBeVisible();
+    await expect(page.locator('.diff-panel__file[data-file-path="existing.bin"]')).toBeVisible();
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("repeated shell commands stay visible and expandable while work continues", async ({}, info) => {
+  const held = deferred();
+  const commands = ["echo alpha", "echo beta", "echo alpha", "echo beta", "echo alpha"];
+  const { server, launch } = await setup(() => {
+    const command = commands.shift();
+    return command
+      ? { tool: "bash", args: { command } }
+      : { text: "Checking results.", finishAfter: held.promise };
+  });
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Create task", exact: true }).click();
+    await page.getByRole("textbox", { name: "Task", exact: true }).fill("Check the output.");
+    await page.getByRole("button", { name: "Start task" }).click();
+    await expect(page.getByText("Checking results.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Stop run" })).toBeVisible();
+    const calls = page.locator(".timeline-tool");
+    await expect(calls).toHaveCount(5);
+    await expect(calls.nth(3)).toContainText("2× ·");
+    await expect(calls.last()).toContainText("3× ·");
+    await waitForTimelineLayout(page);
+    await calls
+      .last()
+      .getByRole("button", { name: /echo alpha/ })
+      .click();
+    await expect(calls.last().locator(".timeline-tool__body")).toContainText("alpha");
+    await page.screenshot({ path: info.outputPath("commands.png") });
+    held.open();
+    await expect(page.getByRole("button", { name: "Stop run" })).toHaveCount(0);
+    expect(server.requests).toHaveLength(6);
   } finally {
     held.open();
     await app.close();

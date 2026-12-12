@@ -422,6 +422,31 @@ test("recovery does not promote an older interrupted interval above a newer comp
   ).toMatchObject({ outcome: "interrupted", updatedAt: olderTimestamp });
 });
 
+test("only settled limited turns offer a fallback and never resolve to an exact review", async () => {
+  const { workspace, userData } = await fixture();
+  const store = new TurnCheckpointStore(userData, { maxFiles: 1 });
+  const signal = new AbortController().signal;
+  const target = { workspaceId: "repo", sessionId: "task" };
+  await writeFile(join(workspace, "one"), "one");
+  await writeFile(join(workspace, "two"), "two");
+  await store.recordBoundary(boundary(workspace, "large", "opening"), signal);
+  expect(await store.listTurns(target)).toEqual([]);
+  await store.recordBoundary(boundary(workspace, "large", "closing"), signal);
+  expect(await new TurnCheckpointStore(userData).listTurns(target)).toEqual([
+    {
+      checkpointId: "large",
+      checkoutId: "repo",
+      entryIds: ["user-large", "assistant-large"],
+      state: "unavailable",
+      captureIssue: "limit",
+    },
+  ]);
+  expect(await store.resolve({ target, checkoutId: "repo", checkpointId: "large" })).toMatchObject({
+    state: "unavailable",
+    code: "checkpoint-incomplete",
+  });
+});
+
 test("size, file-count and cancellation limits cannot produce an apparently complete snapshot", async () => {
   const { workspace, userData } = await fixture();
   await writeFile(join(workspace, "one.txt"), "larger than four bytes");

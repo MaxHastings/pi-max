@@ -202,7 +202,7 @@ export function TaskDraftDialog({
           }
           value={draft}
           maxLength={limit}
-          readOnly={loading || busy === "start" || awaitingTask || (reviewing && busy === "refine")}
+          readOnly={loading || busy === "start" || awaitingTask}
           onChange={(event) => {
             revision.current++;
             setBusy(undefined);
@@ -237,9 +237,9 @@ export function TaskDraftDialog({
           </p>
         )}
         <div className="extension-dialog__actions">
-          {awaitingTask && error ? (
+          {awaitingTask ? (
             <>
-              {!oversized && (
+              {error && !oversized && (
                 <button
                   type="button"
                   className="button button--secondary"
@@ -252,6 +252,8 @@ export function TaskDraftDialog({
                 type="button"
                 className="button button--ghost task-draft-dialog__refine"
                 onClick={() => {
+                  revision.current++;
+                  setBusy(undefined);
                   setAwaitingTask(false);
                   setDraft(initialText);
                   setError("");
