@@ -783,10 +783,9 @@ test("fresh suggestion contexts stay in one thread and Keep prior context surviv
     expect(preserved?.messages).not.toContainEqual({ role: "user", content: keepMarker });
     await resumed.getByRole("button", { name: "Try this" }).click();
     const review = page.getByRole("dialog", { name: "Review task" });
-    await expect(review.getByRole("button", { name: "Use original" })).toBeEnabled();
+    await expect(review.getByRole("alert")).toContainText("returned the original");
     const cleanup = server.requests.at(-1)!;
     expect(cleanup.messages.map((m) => m.role)).toEqual(["system", "user", "user"]);
-    await expect(review.getByRole("alert")).toContainText("returned the original");
     await expect(review.getByRole("button", { name: "Start task" })).toBeDisabled();
     await review.getByRole("button", { name: "Use original" }).click();
     await expect(review.getByRole("textbox")).toHaveValue(response);
@@ -803,6 +802,42 @@ test("fresh suggestion contexts stay in one thread and Keep prior context surviv
       page.locator(".timeline-summary").filter({ hasText: "Fresh context" }),
     ).toHaveCount(2);
   } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("Use original skips a slow rewrite and only the approved wording starts work", async () => {
+  const held = deferred();
+  const { server, launch } = await setup((request) => {
+    if (requestText(request) === response) return { text: cleaned, finishAfter: held.promise };
+    return { text: response };
+  });
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Build", exact: true }).click();
+    await page.getByRole("button", { name: "Try this", exact: true }).click();
+    const review = page.getByRole("dialog", { name: "Review task" });
+    await expect.poll(() => server.requests.length).toBe(2);
+    await expect(review.getByRole("button", { name: "Start task" })).toBeDisabled();
+    await review.getByRole("button", { name: "Use original" }).click();
+    const draft = review.getByRole("textbox");
+    await expect(draft).toHaveValue(response);
+    await expect(draft).toBeFocused();
+    await expect(review.getByRole("status")).toBeEmpty();
+    expect(server.requests).toHaveLength(2);
+    const mine = "Remember just the last file.";
+    await draft.fill(mine);
+    held.open();
+    await review.getByRole("button", { name: "Start task" }).click();
+    await expect
+      .poll(() => requestText(server.requests.at(-1)!))
+      .toBe(approvedTask(DEFAULT_SUGGESTION_PROMPTS.start, mine));
+    expect(server.requests).toHaveLength(3);
+  } finally {
+    held.open();
     await app.close();
     await server.close();
   }

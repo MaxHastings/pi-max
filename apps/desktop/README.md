@@ -32,9 +32,10 @@ how to try it and what remains unverified.
    Pi GUI retries once with the original scope and read-only tools. A second failure
    leaves **Retry** up to you. Stop cancels automatic recovery.
 3. **Try this** prepares one editable task with a separate tool-free request. Expand
-   the original recommendation or the discovery context to check the scope. Start task
-   waits for preparation. If the rewrite fails or repeats the recommendation, choose
-   **Retry** or **Use original**. Neither starts work. Review or edit the draft first.
+   the original recommendation or the discovery context to check the scope. Choose
+   **Use original** at any time during preparation to edit the recommendation immediately.
+   A late rewrite cannot replace it. **Retry** is available if preparation fails.
+   Only **Start task** approves the work.
    Select words in a message for **Build**, **Maintain** or **Create task** on just
    those words. Right-click a paragraph or list item to act on the passage. A heading
    can include the following block. **Task from reply** uses the whole answer.
