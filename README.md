@@ -14,7 +14,7 @@ Maintain spots the obstacle. After the fix, you can remove one block and put it 
 
 ## Download Pi-Max
 
-**[Download the Apple Silicon Mac preview (.dmg)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.5/Pi-Max-1.0.2-preview.5-arm64.dmg)** · [Release notes and SHA-256](https://github.com/MaxHastings/pi-max/releases/tag/pi-max-v1.0.2-preview.5)
+**[Download the Apple Silicon Mac preview (.dmg)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.6/Pi-Max-1.0.2-preview.6-arm64.dmg)** · [Release notes and SHA-256](https://github.com/MaxHastings/pi-max/releases/tag/pi-max-v1.0.2-preview.6)
 
 This preview is ad-hoc signed, without an Apple Developer ID signature or notarization.
 macOS may block it. Check the download against the release checksum or
@@ -160,6 +160,10 @@ pnpm marketing:media  # re-record the website media from a real agent run
 
 `pnpm check` is the shared local and CI baseline. It does not launch Electron or replace the
 desktop, website-build and package CI jobs; see [docs/ci-baseline.md](docs/ci-baseline.md).
+
+The [engineering benchmark](docs/engineering-evals.md) follows Build and Maintain through
+multiple approvals, reviews and a change of project direction. It also compares Pi-Max with stock Pi.
+Run `pnpm eval:test` for offline grader tests or `pnpm eval:run --list` to see the tasks.
 
 Desktop end-to-end tests drive the real Electron app with Playwright, in lanes. `pnpm test`
 runs the `core` lane; to run everything:

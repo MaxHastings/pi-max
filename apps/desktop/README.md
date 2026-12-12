@@ -7,7 +7,7 @@ On an Apple Silicon Mac, run `pnpm --filter @pi-gui/desktop run package:preview`
 repository root to build a Pi-Max DMG. The command prints its output directory under
 `.artifacts`. This preview uses ad-hoc signing and skips notarization. Its update checker
 reads published releases from MaxHastings/pi-max, including tags like
-`pi-max-v1.0.2-preview.5`. The inherited stable release workflow uses separate `v` tags.
+`pi-max-v1.0.2-preview.6`. The inherited stable release workflow uses separate `v` tags.
 
 macOS is the primary desktop UI verification target. Pull-request CI runs the Core suite on Linux under Xvfb and pushes to `main` run it on macOS; Windows CI validates packaging only. The Linux run does not establish native macOS behavior.
 
@@ -25,7 +25,8 @@ how to try it and what remains unverified.
    These turns can inspect the checkout with read-only tools. Give me another keeps the
    conversation context. The default prompts ask Pi to make a few focused lookups
    relative to the project root. A blocked lookup gives Pi a way to try again inside the project.
-   If Pi can’t verify an obstacle, Maintain asks it to say so and recommend continuing with Build.
+   The default Maintain prompt asks Pi to stop without a task when the goal is met
+   or it can’t verify an obstacle.
    During discovery you can draft a message. Wait for the suggestion or stop the run to send it.
    Build, Maintain and Create task stay available beside the suggestion actions.
    If Build or Maintain finishes by printing a tool request without running a tool,
@@ -43,11 +44,21 @@ how to try it and what remains unverified.
    Select words in a message for **Build**, **Maintain** or **Create task** on just
    those words. Right-click a paragraph or list item to act on the passage. A heading
    can include the following block. **Task from reply** uses the whole answer.
-4. **Start task** sends the approved text with the configured instruction and enables the
-   session's normal tools. A new task thread takes its name from the approved text. The
+4. **Start task** sends the approved text with the configured instruction.
+   A new task thread takes its name from the approved text. The
    first approval also names a Build or Maintain thread that still has its original label.
-   The default instruction asks Pi to check the requested behavior and one nearby case
-   that could break, then say which checks passed, failed or remain unverified.
+   The default instruction asks Pi to start with named files, preserve unrelated work
+   and the Git index, and follow your verification plan. With no plan, Pi should
+   run the smallest check covering the change and one nearby case. It should retry
+   a failed action only after something relevant changes. Saved prompts still apply.
+   At approval, Pi checks Git for staged, unstaged and non-ignored untracked files.
+   The built-in tools refuse whole-file writes to those paths. Pi can still
+   use `edit` to change matching text, so check the affected lines in Review.
+   On macOS, task shell commands can read those files and Git metadata, but
+   cannot write to them. Stage changes yourself after review. Use `$TMPDIR`
+   for scratch files and external build caches.
+   Ordinary chat, extensions and shells on other platforms have
+   [different limits](../../docs/architecture.md#build-and-maintain-conversation-turns).
 5. While Pi works, type to **Queue for later** (Enter) or **Steer now** (Cmd/Ctrl + Enter).
    **Stop** stays available with a draft. Large finished file previews fold into the timeline.
    A **2×** or **3×** beside a shell command counts identical commands since your last
@@ -55,8 +66,10 @@ how to try it and what remains unverified.
 6. **Review** opens the captured diff for that change. **Request fix** opens a draft with
    the captured file list and the original approved task when available. Review the reference,
    describe what went wrong and start the correction when ready. Cancel leaves the chat draft intact.
-   If a task exceeds the snapshot limits or capture is interrupted, **View uncommitted changes**
-   opens the current checkout. It can include unrelated edits and omit work already committed.
+   Large Git projects can use the index to capture a small change. Review shows changes made
+   during the turn, including any concurrent edits. If the index changes during capture,
+   the files exceed the limits or capture is interrupted, **View uncommitted changes** opens
+   the current checkout. It can include unrelated edits and omit work already committed.
 
 Settings → Prompts controls each stage. Build, Maintain and Start task default to fresh
 model context. The transcript remains visible. Keep prior context changes what the next

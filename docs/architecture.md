@@ -71,7 +71,9 @@ Uncommitted compares HEAD→current, Staged HEAD→index and Unstaged index→cu
 
 [`TurnCheckpointStore`](../apps/desktop/electron/workbench/checkpoint-store.ts) inventories tracked and nonignored untracked paths through read-only source Git calls and records raw bytes/modes in the app-owned bare repository. It scrubs inherited Git routing variables, does not run clean filters, and does not follow file symlinks. Source index, objects, refs, HEAD and working files remain untouched, including linked worktrees. A transition closes one interval and opens the next with the same snapshot. Concurrent runs carry overlap provenance; an interval comparison cannot attribute edits exclusively to Pi or claim filesystem atomicity.
 
-Capture defaults are 2 seconds, 10,000 files, 64 MiB total and 16 MiB per file. Unsupported sparse/conflict/submodule states and exceeded limits are unavailable. Untracked nested repositories and linked worktrees inside the checkout are skipped and reported as partial coverage. Review lists cap at 2,000 files, content at 8 MiB and patches at 1 MiB, with 32 MiB/10-second working-byte preparation and explicit partial coverage. Live review/capture requires the checkout root; stored turns can outlive that checkout. The review owner retains 16 in-memory comparisons; stale/evicted handles require Refresh. Uncommitted and Branch reviews list index and tree entries only for the changed paths, so repository size alone does not exhaust Git output limits.
+Capture defaults are 2 seconds, 10,000 files, 64 MiB total and 16 MiB per file. If the tracked inventory exceeds the count or blob budget, [checkpoint Git reads](../apps/desktop/electron/workbench/checkpoint-git.ts) use a bounded comparison against a stable Git index. The opening records working bytes for modified, untracked, assume-unchanged and potentially transformed paths, including absence for deletions. The closing inspects those paths again and adds new changes. For a newly modified tracked path, the original indexed blob is verified and copied into the private before tree. Both sides remain independently readable after the checkout moves or its index changes. Only the open interval needs the inventory digest and path set. A transition shares a working snapshot, though the next turn can add original blobs when it closes.
+
+Index drift, unsupported conversions, sparse/conflicted/submodule states and exceeded limits can make a turn unavailable. The timeline offers live uncommitted changes separately when it cannot verify an indexed comparison. Untracked nested repositories and linked worktrees inside the checkout are skipped and reported as partial coverage. Review lists cap at 2,000 files, content at 8 MiB and patches at 1 MiB, with 32 MiB/10-second working-byte preparation and explicit partial coverage. Live review/capture requires the checkout root; stored turns can outlive that checkout. The review owner retains 16 in-memory comparisons; stale/evicted handles require Refresh. Uncommitted and Branch reviews list index and tree entries only for the changed paths, so repository size alone does not exhaust Git output limits.
 
 Boundaries serialize per checkout, and each capture's 2-second budget starts when that capture starts; the driver's longer deadline (10 seconds in the desktop app) only stops a stuck boundary. Capture stays awaited at every boundary so the before tree precedes any tool and Last turn is final when a run reports finished. After a checkout's first capture, the store keeps its inventory in memory and rereads only files whose inode, mode, size or timestamps changed; files touched within 2 seconds are always reread. A checkout too slow for its first in-budget capture builds that inventory in the background (60-second budget, retried at most every 15 minutes after a failure), so its later turns become available. Each boundary writes `checkpoints.json` once. Background maintenance (after dropped records or 200 boundaries, at most hourly) forgets the in-memory inventories, deletes refs no retained interval needs, and runs `git gc --prune` in `objects.git`; refs and objects younger than one hour survive, which protects in-flight captures.
 
@@ -169,11 +171,46 @@ replies keep the Try this path with a separate tool-free rewrite. Task edits are
 held per session in memory, separate from chat drafts. The captured discovery request follows
 consecutive alternatives back to Build or Maintain and drops retry guidance. It supplies
 the original direction and selection as a bounded text reference during preparation
-and execution. Start task sends the approved text with the configured instruction and
-normal tools. Selected text and repair context are bounded text references.
+and execution. Start task sends the approved text with the configured instruction.
+Selected text and repair context are bounded text references.
 The fix draft derives its context from the selected checkpoint's files and matching
 tagged task. A live assistant entry can anchor a task before the local user row has a
 persisted ID. Saved transcripts retain the tag across restarts.
+
+The conversation owner maps the approved-task tag to the driver's `workspace`
+tool mode for both new and existing threads. This leaves steering enabled.
+[Task write checks](../packages/pi-sdk-driver/src/task-writes.ts) chain Pi's
+existing tool hook during that prompt and restore it on exit. Direct `write`
+and `edit` calls check the resolved destination or nearest existing ancestor.
+An unresolved link, an external destination, a multiply linked regular file
+or a path in `.git` is refused.
+
+Each approved prompt captures Git status once, including staged changes,
+unstaged changes, deletions and non-ignored untracked files. The driver uses
+NUL-delimited paths with rename detection off so both ends of a rename are
+covered. Pi's `write` cannot replace a listed file. Pi's `edit` can still
+replace matching text, including lines the engineer changed. The next approval
+refreshes this list, so earlier iterations count as work to preserve.
+If Git fails in a detected checkout, whole-file writes are blocked for that
+prompt. Projects without a `.git` ancestor have no Git inventory.
+
+For macOS `bash` calls, the driver wraps Pi's validated command in
+`/usr/bin/sandbox-exec` and passes canonical paths as profile parameters.
+Pi still owns execution, streaming and cancellation. File writes are allowed
+in the checkout except for `.git` and the paths captured above, in a private
+per-task temporary directory and to `/dev/null`. Optional Git locks are
+disabled so commands like `git status` can still run. When status fails or
+the path list exceeds 256 entries or 32 KiB, the shell can write only to
+scratch and `/dev/null` to keep the sandbox command bounded.
+Shell children inherit the policy. If the launcher fails, the driver does not
+retry without it. Scratch directories remain in the system temporary area.
+
+This limits accidental writes. It does not isolate reads, networking, other
+tools, extension code, ordinary chat, the integrated terminal or non-macOS
+shells. The inventory does not capture ignored files, changes inside nested
+repositories or edits made after approval. Files can also change between
+validation and open. Use an isolated host for untrusted projects and preserve
+independent copies of unfinished work.
 
 A Pi custom session entry tags each suggestion user message
 outside the model request. The tag keeps its actions available across settings edits and

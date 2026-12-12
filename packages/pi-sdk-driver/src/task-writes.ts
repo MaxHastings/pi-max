@@ -1,0 +1,184 @@
+import { execFile } from "node:child_process";
+import { lstat, mkdtemp, realpath, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { promisify } from "node:util";
+import { getShellConfig, type AgentSession } from "@earendil-works/pi-coding-agent";
+
+// Pi resolves these spellings specially. Do not check a different path from the one Pi opens.
+export function isPathAlias(path: string): boolean {
+  return (
+    /^(?:@|~|file:)|[\u00A0\u2000-\u200A\u202F\u205F\u3000]/i.test(path) ||
+    (process.platform === "win32" && /^\/(?:mnt\/|cygdrive\/)?[a-z](?:\/|$)/i.test(path))
+  );
+}
+
+export function insideWorkspace(root: string, target: string): boolean {
+  const path = relative(root, target);
+  return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+}
+
+// Treat dangling links as existing entries so a failed realpath blocks the write.
+async function hasEntry(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+async function fileTarget(
+  root: string,
+  workspace: string,
+  path: string,
+): Promise<string | undefined> {
+  if (isPathAlias(path)) return;
+  const file = resolve(workspace, path);
+  let entry = file;
+  while (!(await hasEntry(entry))) {
+    const parent = dirname(entry);
+    if (parent === entry) return;
+    entry = parent;
+  }
+  const target = await realpath(entry).catch(() => undefined);
+  if (!target || !insideWorkspace(root, target)) return;
+  const info = await stat(entry);
+  if (!info.isDirectory() && (!info.isFile() || info.nlink !== 1)) return;
+  return resolve(target, relative(entry, file));
+}
+
+// Capture once per approval. Rechecking after each tool would count the task's
+// own output as pre-existing work. Porcelain paths are relative to the repo.
+async function localChanges(root: string): Promise<Set<string>> {
+  let repo = root;
+  while (!(await hasEntry(join(repo, ".git")))) {
+    if (dirname(repo) === repo) return new Set();
+    repo = dirname(repo);
+  }
+  // A parent Git process can point status at another checkout or index.
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) if (key.startsWith("GIT_")) delete env[key];
+  const { stdout } = await promisify(execFile)(
+    "git",
+    [
+      "--no-optional-locks",
+      "-c",
+      "core.fsmonitor=false",
+      "status",
+      "--porcelain=v1",
+      "-z",
+      "--no-renames",
+      "--untracked-files=all",
+      "--",
+      ".",
+    ],
+    { cwd: root, timeout: 10000, env },
+  );
+  const paths = new Set<string>();
+  for (const record of stdout.split("\0")) {
+    if (record) paths.add(resolve(repo, record.slice(3)));
+  }
+  return paths;
+}
+
+function shellPolicy(changes: Set<string> | undefined): string[] {
+  // Bound both the command line and the compiled sandbox. If the inventory
+  // failed or is too large, keep shell reads and scratch writes available.
+  const paths = changes && changes.size <= 256 ? [...changes] : undefined;
+  const writable = paths && Buffer.byteLength(paths.join("\0")) <= 32768 ? paths : undefined;
+  const params = writable?.flatMap((path, i) => ["-D", "FILE" + i + "=" + path]) ?? [];
+  const rules = writable?.map((_, i) => `(subpath (param "FILE${i}"))`).join(" ") ?? "";
+  const profile = `(version 1)
+(allow default)
+(deny file-write*)
+(allow file-write* (subpath (param "TEMP")) (literal "/dev/null"))
+${writable ? '(allow file-write* (subpath (param "ROOT")))' : ""}
+(deny file-write* (regex #"/[.]git(/|$)") ${rules})`;
+  return [...params, "-p", profile];
+}
+
+function quote(value: string): string {
+  return "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
+// Keep Pi's shell process handling, output streaming, timeouts and cancellation.
+// Only the validated execution arguments change. The transcript keeps the original command.
+export async function withTaskWrites(
+  session: AgentSession,
+  workspace: string,
+  prompt: () => Promise<void>,
+): Promise<void> {
+  const root = await realpath(workspace);
+  const changes = await localChanges(root).catch(() => undefined);
+  const policy = shellPolicy(changes);
+  const previous = session.agent.beforeToolCall;
+  let scratch: Promise<string> | undefined;
+  session.agent.beforeToolCall = async (context, signal) => {
+    const result = await previous?.(context, signal);
+    if (result?.block) return result;
+    const {
+      args,
+      toolCall: { name },
+    } = context;
+    if (!args || typeof args !== "object") return result;
+    if (name === "write" || name === "edit") {
+      const target =
+        "path" in args &&
+        typeof args.path === "string" &&
+        (await fileTarget(root, workspace, args.path));
+      if (!target) {
+        return {
+          block: true,
+          reason:
+            "Task writes require a regular file inside the current checkout. Use a project-relative path.",
+        };
+      }
+      if (target.split(sep).some((part) => part.toLowerCase() === ".git")) {
+        return { block: true, reason: "Git metadata is read-only during an approved task." };
+      }
+      if (name === "write" && (!changes || changes.has(target))) {
+        return {
+          block: true,
+          reason:
+            "This file may contain unfinished work. Read it and use edit for a focused change.",
+        };
+      }
+    }
+    if (name === "bash" && process.platform === "darwin") {
+      if (!("command" in args) || typeof args.command !== "string")
+        return { block: true, reason: "Expected a shell command." };
+      scratch ??= mkdtemp(join(tmpdir(), "pi-task-")).then((path) => realpath(path));
+      const temp = await scratch;
+      const shell = getShellConfig(session.settingsManager.getShellPath());
+      args.command =
+        "exec " +
+        [
+          "/usr/bin/sandbox-exec",
+          "-D",
+          "ROOT=" + root,
+          "-D",
+          "TEMP=" + temp,
+          ...policy,
+          "/usr/bin/env",
+          "GIT_OPTIONAL_LOCKS=0",
+          "TMPDIR=" + temp,
+          "TMP=" + temp,
+          "TEMP=" + temp,
+          shell.shell,
+          ...shell.args,
+          args.command,
+        ]
+          .map(quote)
+          .join(" ");
+    }
+    return result;
+  };
+  try {
+    await prompt();
+  } finally {
+    if (previous) session.agent.beforeToolCall = previous;
+    else delete session.agent.beforeToolCall;
+  }
+}

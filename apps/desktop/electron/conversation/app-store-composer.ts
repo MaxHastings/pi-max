@@ -10,6 +10,7 @@ import type {
   QueuedComposerMessage,
   WorkspaceSessionTarget,
 } from "../../contracts/desktop-state";
+import { CREATED_TASK_TAG } from "../../contracts/code-suggestion";
 import { toSessionRef } from "../application/app-store-utils";
 import { assertComposerAttachmentsAccepted } from "../../contracts/composer-attachments";
 import {
@@ -847,7 +848,7 @@ async function sendMessageToSession(
       sessionRef,
       { text, attachments: toSessionAttachments(attachments) },
       {
-        toolMode: options.toolMode,
+        toolMode: options.messageTag === CREATED_TASK_TAG ? "workspace" : options.toolMode,
         messageTag: options.messageTag,
         freshContextId,
         taskReference: options.taskReference,

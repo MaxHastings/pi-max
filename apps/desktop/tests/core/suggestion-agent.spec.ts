@@ -1,5 +1,6 @@
-import { mkdir, readFile, truncate, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { link, mkdir, readFile, symlink, truncate, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
   approvedTask,
@@ -8,11 +9,13 @@ import {
   DEFAULT_SUGGESTION_PROMPTS,
 } from "../../contracts/suggestion-prompts";
 import {
+  commitAllInGitRepo,
   createNamedThread,
   desktopShortcut,
   getSelectedTranscript,
+  initGitRepo,
   launchDesktop,
-  makeGitWorkspace,
+  makeWorkspace,
   makeUserDataDir,
   openNewThreadSurface,
   reviewScopeButton,
@@ -66,13 +69,20 @@ async function setup(
   const server = await startScriptedOpenAiServer(reply);
   const profile = await makeUserDataDir();
   const agentDir = join(profile, "agent");
-  const workspace = await makeGitWorkspace("suggestion-thread");
+  const workspace = await makeWorkspace("suggestion-thread");
+  await initGitRepo(workspace);
   const file = join(workspace, "feature.ts");
   await writeFile(file, "export const feature = true;\n");
+  await commitAllInGitRepo(workspace, "Add feature");
   await writeFile(join(workspace, "..", "outside.txt"), "outside-only content");
   await seedScriptedProvider(agentDir, server.baseUrl);
-  const launch = () =>
-    launchDesktop(profile, { agentDir, initialWorkspaces: [workspace], testMode: "background" });
+  const launch = (envOverrides: Record<string, string> = {}) =>
+    launchDesktop(profile, {
+      agentDir,
+      initialWorkspaces: [workspace],
+      testMode: "background",
+      envOverrides,
+    });
   return { server, launch, file, profile };
 }
 
@@ -1360,6 +1370,58 @@ test("message-scoped discovery stays with its thread and Stop cancels its real r
   }
 });
 
+test("a large tracked checkout keeps Review and Request fix scoped to the approval", async ({}, info) => {
+  const { server, launch, file } = await setup((request) => {
+    if (!requestText(request).includes("Approved task"))
+      return { text: "Task: Turn off the feature." };
+    return request.messages.at(-1)?.role === "tool"
+      ? { text: "Feature disabled." }
+      : {
+          tool: "edit",
+          args: {
+            path: "feature.ts",
+            edits: [{ oldText: "feature = true", newText: "feature = false" }],
+          },
+        };
+  });
+  const root = dirname(file);
+  const big = join(root, "large.bin");
+  await writeFile(big, "");
+  await truncate(big, 17 * 1024 * 1024);
+  await commitAllInGitRepo(root, "Track a large resource");
+  await writeFile(file, "// unrelated draft\nexport const feature = true;\n");
+  await writeFile(join(root, "personal.txt"), "local notes");
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Maintain", exact: true }).click();
+    await page
+      .getByRole("region", { name: "Suggested task" })
+      .getByRole("button", { name: "Start task" })
+      .click();
+    await expect(page.getByText("Feature disabled.", { exact: true })).toBeVisible();
+    const changes = page.getByTestId("turn-changes");
+    await expect(changes).toContainText("feature.ts");
+    await expect(changes).not.toContainText("personal.txt");
+    await expect(changes).not.toContainText("large.bin");
+    await waitForTimelineLayout(page);
+    await changes.getByRole("button", { name: "Request fix" }).click();
+    await page
+      .getByRole("region", { name: "Request a fix" })
+      .getByRole("button", { name: "Cancel" })
+      .click();
+    await waitForTimelineLayout(page);
+    await changes.getByRole("button", { name: "Review", exact: true }).click();
+    await expect(page.locator('.diff-panel__file[data-file-path="feature.ts"]')).toBeVisible();
+    await expect(page.locator(".diff-panel__file")).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath("large-turn.png") });
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("an oversized checkout offers live Git changes after approval without claiming an exact diff", async ({}, info) => {
   const { server, launch, file } = await setup((request) =>
     request.messages.at(-1)?.role === "tool"
@@ -1497,6 +1559,200 @@ test("an edited direction can open either discovery flow without a separate save
       await expect(page.getByRole("button", { name: "Try this", exact: true })).toBeEnabled();
       expect(await readFile(file, "utf8")).toBe("export const feature = true;\n");
     }
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("approved work blocks outside files and still accepts local changes", async () => {
+  const unsafe: ScriptedReply[] = [
+    { tool: "write", args: { path: "../outside.txt", content: "wrong" } },
+    { tool: "write", args: { path: "linked.txt", content: "wrong" } },
+    {
+      tool: "edit",
+      args: {
+        path: "../outside.txt",
+        edits: [{ oldText: "outside-only content", newText: "wrong" }],
+      },
+    },
+  ];
+  if (process.platform !== "win32") {
+    unsafe.push(
+      { tool: "write", args: { path: "elsewhere/outside.txt", content: "wrong" } },
+      { tool: "write", args: { path: "dangling", content: "wrong" } },
+    );
+  }
+  const calls: ScriptedReply[] = [
+    ...unsafe,
+    { tool: "write", args: { path: "nested/output.txt", content: "ok" } },
+    { text: "Local work complete." },
+    { tool: "write", args: { path: "../chat.txt", content: "normal chat" } },
+    { text: "Follow-up complete." },
+  ];
+  const { server, launch, file } = await setup(() => calls.shift()!);
+  const outside = join(file, "..", "..", "outside.txt");
+  await link(outside, join(file, "..", "linked.txt"));
+  if (process.platform !== "win32") {
+    await symlink("..", join(file, "..", "elsewhere"));
+    await symlink("../new.txt", join(file, "..", "dangling"));
+  }
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Create task", exact: true }).click();
+    await page.getByRole("textbox", { name: "Task", exact: true }).fill("Write a local report.");
+    await page.getByRole("button", { name: "Start task" }).click();
+    await expect(page.getByText("Local work complete.", { exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    expect(await readFile(outside, "utf8")).toBe("outside-only content");
+    expect(await readFile(join(file, "..", "nested", "output.txt"), "utf8")).toBe("ok");
+    for (const request of server.requests.slice(1, unsafe.length + 1)) {
+      expect(request.messages.at(-1)?.content).toContain("inside the current checkout");
+    }
+    await expect(readFile(join(file, "..", "..", "new.txt"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await page.getByTestId("composer").fill("Test the normal chat tool settings.");
+    await page.getByTestId("composer").press("Enter");
+    await expect(page.getByText("Follow-up complete.", { exact: true })).toBeVisible();
+    expect(await readFile(join(file, "..", "..", "chat.txt"), "utf8")).toBe("normal chat");
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("approved work preserves staged and unstaged lines while editing the same file", async ({}, info) => {
+  const calls: ScriptedReply[] = [
+    { tool: "write", args: { path: "feature.ts", content: "replacement" } },
+    { tool: "write", args: { path: "my notes.txt", content: "replacement" } },
+    { tool: "write", args: { path: ".git/task-marker", content: "replacement" } },
+  ];
+  if (process.platform === "darwin") {
+    calls.push({
+      tool: "bash",
+      args: {
+        command:
+          "git status --short && echo inspected; git add feature.ts; echo wrong > feature.ts; echo wrong > 'my notes.txt'",
+      },
+    });
+  }
+  calls.push(
+    { tool: "read", args: { path: "feature.ts" } },
+    {
+      tool: "edit",
+      args: {
+        path: "feature.ts",
+        edits: [{ oldText: "feature = true", newText: "feature = false" }],
+      },
+    },
+    { text: "Focused edit complete." },
+  );
+  const { server, launch, file } = await setup(() => calls.shift()!);
+  const cwd = dirname(file);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
+  const staged = "// staged\nexport const feature = true;\n";
+  const working = staged + "// in progress\n";
+  await writeFile(file, staged);
+  git("add", "feature.ts");
+  const index = git("diff", "--cached");
+  await writeFile(file, working);
+  const notes = join(cwd, "my notes.txt");
+  await writeFile(notes, "draft");
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Create task", exact: true }).click();
+    await page.getByRole("textbox", { name: "Task", exact: true }).fill("Disable the feature.");
+    await page.getByRole("button", { name: "Start task" }).click();
+    await expect(page.getByText("Focused edit complete.", { exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    const results = server.requests.slice(1).map((request) => request.messages.at(-1)?.content);
+    expect(results[0]).toContain("use edit");
+    expect(results[1]).toContain("use edit");
+    expect(results[2]).toContain("Git metadata");
+    if (process.platform === "darwin") expect(results[3]).toContain("inspected");
+    expect(git("diff", "--cached")).toBe(index);
+    expect(await readFile(file, "utf8")).toBe(working.replace("true", "false"));
+    expect(await readFile(notes, "utf8")).toBe("draft");
+    await expect(readFile(join(cwd, ".git", "task-marker"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await waitForTimelineLayout(page);
+    await page.getByTestId("turn-changes").last().getByRole("button", { name: "Review" }).click();
+    await expect(page.locator(".diff-panel__file")).toHaveCount(1);
+    await expect(page.locator('.diff-panel__file[data-file-path="feature.ts"]')).toBeVisible();
+    await expect(page.locator(".review-panel__added").first()).toHaveText("+1");
+    await expect(page.locator(".review-panel__removed").first()).toHaveText("-1");
+    await page.screenshot({ path: info.outputPath("same-file-review.png") });
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("an inherited Git index cannot hide a staged draft from an approved task", async () => {
+  const { server, launch, file, profile } = await setup((request) =>
+    request.messages.at(-1)?.role === "tool"
+      ? { text: "Write attempted." }
+      : { tool: "write", args: { path: "draft.txt", content: "replacement" } },
+  );
+  const cwd = dirname(file);
+  // An empty alternate index sees the ignore rule. The project index tracks the draft.
+  const draft = join(cwd, "draft.txt");
+  await writeFile(join(cwd, ".gitignore"), "draft.txt\n");
+  await writeFile(draft, "unfinished work");
+  execFileSync("git", ["add", "-f", "draft.txt"], { cwd });
+  const app = await launch({ GIT_INDEX_FILE: join(profile, "alternate-index") });
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Create task", exact: true }).click();
+    await page.getByRole("textbox", { name: "Task", exact: true }).fill("Update the draft.");
+    await page.getByRole("button", { name: "Start task" }).click();
+    await expect(page.getByText("Write attempted.", { exact: true })).toBeVisible();
+    expect(await readFile(draft, "utf8")).toBe("unfinished work");
+    expect(server.requests.at(-1)?.messages.at(-1)?.content).toContain("use edit");
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("approved macOS shell work confines child writes and shares task scratch", async () => {
+  test.skip(process.platform !== "darwin", "macOS shell policy");
+  const calls: ScriptedReply[] = [
+    {
+      tool: "bash",
+      args: {
+        command: "printf 'ok' > \"$TMPDIR/result\"; /bin/sh -c 'echo wrong > ../outside.txt'",
+      },
+    },
+    {
+      tool: "bash",
+      args: { command: 'cat "$TMPDIR/result" > local.txt && printf "%s" "$TMPDIR" > temp-path' },
+    },
+    { text: "Shell report complete." },
+  ];
+  const { server, launch, file } = await setup(() => calls.shift()!);
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Create task", exact: true }).click();
+    await page.getByRole("textbox", { name: "Task", exact: true }).fill("Make a shell report.");
+    await page.getByRole("button", { name: "Start task" }).click();
+    await expect(page.getByText("Shell report complete.", { exact: true })).toBeVisible();
+    expect(await readFile(join(file, "..", "..", "outside.txt"), "utf8")).toBe(
+      "outside-only content",
+    );
+    expect(await readFile(join(file, "..", "local.txt"), "utf8")).toBe("ok");
+    expect(await readFile(join(file, "..", "temp-path"), "utf8")).toContain("/pi-task-");
   } finally {
     await app.close();
     await server.close();

@@ -28,7 +28,9 @@ export function TurnChangesCard({
             <span className="turn-changes__title">
               {turn.captureIssue === "limit"
                 ? "Task diff unavailable · Project exceeds the capture limit"
-                : "Task diff unavailable · Capture interrupted"}
+                : turn.captureIssue === "unverified"
+                  ? "Task diff unavailable · Could not verify the Git baseline"
+                  : "Task diff unavailable · Capture interrupted"}
             </span>
             <span>Current Git changes may include other work.</span>
           </div>

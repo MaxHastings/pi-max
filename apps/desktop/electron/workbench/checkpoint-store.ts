@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import {
@@ -17,7 +16,16 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { SessionRef, TurnCaptureBoundary } from "@pi-gui/session-driver";
 import type { ReviewCoverage, ReviewIssue, TurnChangeSummary } from "../../contracts/review";
 import { readJsonWithBackup, writeFileAtomicQueued } from "../persistence/atomic-file-write";
-import { isolatedGitEnvironment } from "../platform/files/git-environment";
+import {
+  CaptureError,
+  git,
+  stripLine,
+  nulRecords,
+  trackedFiles,
+  originalBlobs,
+  indexedScope,
+  type IndexedBaseline,
+} from "./checkpoint-git";
 
 export interface CheckpointCaptureLimits {
   readonly timeoutMs: number;
@@ -124,6 +132,13 @@ export interface StoredTurnCheckpoint {
   readonly overlaps: readonly string[];
 }
 
+interface TurnCapture {
+  readonly before?: CheckpointCapture;
+  readonly baseline?: IndexedBaseline;
+  indexed?: IndexedBaseline;
+  expandedBefore?: CheckpointCapture;
+}
+
 interface CheckpointMetadata {
   readonly version: 1;
   readonly records: readonly StoredTurnCheckpoint[];
@@ -169,6 +184,9 @@ export class TurnCheckpointStore {
   private queuedWrite: Promise<void> | undefined;
   /** Last successful inventory per checkout root; cleared whenever objects may be pruned. */
   private readonly inventories = new Map<string, CheckoutInventory>();
+  // Only live opens need the index information. A restart interrupts open
+  // intervals; finished turns always resolve from two self-contained trees.
+  private readonly indexed = new Map<string, IndexedBaseline>();
   private inventoryGeneration = 0;
   private readonly warming = new Set<string>();
   private readonly warmRetryAfter = new Map<string, number>();
@@ -301,7 +319,16 @@ export class TurnCheckpointStore {
     // This boundary writes metadata once, after the capture. If the app exits first, a closed
     // interval stays durably open and an opening is absent or pending (another checkout's
     // write may include it); restart marks either one interrupted, never complete.
-    const capture = await this.capture(boundary.workspace.path, signal);
+    const turn: TurnCapture = {
+      baseline: closing && this.indexed.get(closing.checkpointId),
+      before: closing ? this.records.get(closing.checkpointId)?.before : undefined,
+    };
+    const capture = await this.runCapture(
+      boundary.workspace.path,
+      signal,
+      this.limits.timeoutMs,
+      turn,
+    );
     const safeCapture = signal.aborted
       ? unavailableCapture(
           "capture-aborted",
@@ -311,9 +338,11 @@ export class TurnCheckpointStore {
     if (safeCapture.state === "unavailable" && safeCapture.code === "capture-aborted")
       this.warmInventory(checkoutPath);
     if (closing) {
+      this.indexed.delete(closing.checkpointId);
       const current = this.records.get(closing.checkpointId)!;
       this.records.set(closing.checkpointId, {
         ...current,
+        before: turn.expandedBefore ?? current.before,
         outcome: closing.outcome,
         updatedAt: boundary.timestamp,
         userEntryIds: [...closing.userEntryIds],
@@ -325,6 +354,8 @@ export class TurnCheckpointStore {
       });
     }
     if (opening) {
+      if (turn.indexed && safeCapture.state === "available")
+        this.indexed.set(opening.checkpointId, turn.indexed);
       const current = this.records.get(opening.checkpointId)!;
       this.records.set(opening.checkpointId, { ...current, before: safeCapture });
     }
@@ -412,14 +443,15 @@ export class TurnCheckpointStore {
         capture?.state === "unavailable" ? [capture.code] : [],
       );
       const limited = failures.some((code) => code === "file-limit" || code === "byte-limit");
-      if (!limited && !failures.includes("capture-aborted")) return [];
+      const unverified = failures.includes("index-unverified");
+      if (!limited && !unverified && !failures.includes("capture-aborted")) return [];
       return [
         {
           state: "unavailable",
           checkpointId: record.checkpointId,
           checkoutId: record.checkoutId,
           entryIds,
-          captureIssue: limited ? "limit" : "interrupted",
+          captureIssue: limited ? "limit" : unverified ? "unverified" : "interrupted",
         },
       ];
     });
@@ -430,8 +462,17 @@ export class TurnCheckpointStore {
     parentSignal?: AbortSignal,
     timeoutMs = this.limits.timeoutMs,
   ): Promise<CheckpointCapture> {
+    return this.runCapture(workspacePath, parentSignal, timeoutMs);
+  }
+
+  private async runCapture(
+    workspacePath: string,
+    parentSignal: AbortSignal | undefined,
+    timeoutMs: number,
+    turn?: TurnCapture,
+  ): Promise<CheckpointCapture> {
     // Maintenance waits for every capture that might still reuse objects it could prune.
-    const run = this.captureCheckout(workspacePath, parentSignal, timeoutMs);
+    const run = this.captureCheckout(workspacePath, parentSignal, timeoutMs, turn);
     this.activeCaptures.add(run);
     try {
       return await run;
@@ -453,7 +494,7 @@ export class TurnCheckpointStore {
       return;
     this.warming.add(checkoutPath);
     const timer = setTimeout(() => {
-      this.capture(checkoutPath, undefined, WARM_TIMEOUT_MS)
+      this.runCapture(checkoutPath, undefined, WARM_TIMEOUT_MS, {})
         .then((capture) => {
           // A checkout that cannot be read even with the longer budget is not retried soon.
           if (capture.state === "available") this.warmRetryAfter.delete(checkoutPath);
@@ -469,6 +510,7 @@ export class TurnCheckpointStore {
     workspacePath: string,
     parentSignal: AbortSignal | undefined,
     timeoutMs: number,
+    turn?: TurnCapture,
   ): Promise<CheckpointCapture> {
     const started = Date.now();
     const generation = this.inventoryGeneration;
@@ -484,6 +526,7 @@ export class TurnCheckpointStore {
     let spoolPath: string | undefined;
     let byteCount = 0;
     let fileCount = 0;
+    let verifyingIndex = false;
     try {
       signal.throwIfAborted();
       await this.prepareGit(signal);
@@ -498,42 +541,34 @@ export class TurnCheckpointStore {
           "checkout-root-required",
           "Turn captures require the Git checkout root.",
         );
-      const [trackedOutput, otherOutput] = await Promise.all([
-        git(root, ["ls-files", "--stage", "-v", "-z"], signal),
+      const [tracked, otherOutput] = await Promise.all([
+        trackedFiles(root, signal),
         git(root, ["ls-files", "--others", "--exclude-standard", "-z"], signal),
       ]);
-      const paths = new Set<string>();
-      for (const entry of nulRecords(trackedOutput)) {
-        const match = /^([A-Za-z?]) ([0-7]{6}) ([a-f0-9]{40,64}) ([0-3])\t([\s\S]+)$/.exec(entry);
-        if (!match)
-          throw new CaptureError(
-            "inventory-invalid",
-            "Git returned an unreadable tracked-file inventory.",
-          );
-        if (match[1]!.toUpperCase() === "S")
-          throw new CaptureError(
-            "sparse-checkout",
-            "Sparse checkout paths are not yet supported by turn captures.",
-          );
-        if (match[2] === "160000")
-          throw new CaptureError(
-            "submodule",
-            "Submodule contents are excluded; this turn capture is unavailable.",
-          );
-        if (match[4] !== "0")
-          throw new CaptureError(
-            "conflicted-checkout",
-            "Resolve Git index conflicts before capturing a complete turn.",
-          );
-        paths.add(match[5]!);
-      }
+      const others = new Set<string>();
       // Git lists an untracked nested repository (or linked worktree) as one "dir/" entry.
       // Its files belong to that repository, so the capture skips it and says so.
       let skippedNestedRepository = false;
       for (const path of nulRecords(otherOutput)) {
         if (path.endsWith("/")) skippedNestedRepository = true;
-        else paths.add(path);
+        else others.add(path);
       }
+      const baseline = turn?.baseline;
+      // Never compare a full tree with a subset, even if a limit was crossed mid-turn.
+      verifyingIndex = !!turn && (turn.before?.state !== "available" || !!baseline);
+      const scope = verifyingIndex
+        ? await indexedScope(
+            root,
+            this.repositoryPath,
+            tracked,
+            others,
+            this.limits,
+            signal,
+            baseline,
+          )
+        : undefined;
+      verifyingIndex = !!scope;
+      const paths = scope?.baseline.paths ?? new Set([...tracked.files.keys(), ...others]);
       if (paths.size > this.limits.maxFiles)
         throw new CaptureError(
           "file-limit",
@@ -594,28 +629,43 @@ export class TurnCheckpointStore {
         throw error;
       }
       signal.throwIfAborted();
+      const originals = scope
+        ? await originalBlobs(root, scope.originals, this.limits, signal)
+        : [];
+      // Both sides stay bounded independently, including newly materialized originals.
+      const originalBytes = originals.reduce((sum, file) => sum + file.bytes.length, 0);
+      if (turn?.before && turn.before.byteCount + originalBytes > this.limits.maxBytes)
+        throw new CaptureError("byte-limit", "The original files exceed the turn capture limit.");
+      const names = spooled.map((entry) => entry.name);
+      for (const original of originals) {
+        const name = "base-" + names.length;
+        await writeFile(join(captureDirectory, name), original.bytes, {
+          flag: "wx",
+          mode: 0o600,
+          signal,
+        });
+        names.push(name);
+      }
       let objectIds: string[] = [];
-      if (spooled.length) {
-        // Git only opens freshly created private files with synthetic relative names. Original
-        // paths (including tabs/newlines) never enter this line-based input or get reopened by Git.
+      if (names.length) {
+        // Only private, synthetic names enter the line-based Git input.
         const objectOutput = await git(
           captureDirectory,
           ["--git-dir", this.repositoryPath, "hash-object", "--stdin-paths", "--no-filters", "-w"],
           signal,
-          Buffer.from(spooled.map((entry) => `${entry.name}\n`).join("")),
+          Buffer.from(names.map((name) => name + "\n").join("")),
         );
-        signal.throwIfAborted();
-        objectIds = objectOutput.length ? stripLine(objectOutput).split(/\r?\n/) : [];
+        objectIds = stripLine(objectOutput).split(/\r?\n/);
       }
       if (
-        objectIds.length !== spooled.length ||
-        objectIds.some((oid) => !/^[a-f0-9]{40}$/.test(oid))
-      ) {
+        objectIds.length !== names.length ||
+        objectIds.some((oid) => !/^[a-f0-9]{40}$/.test(oid)) ||
+        originals.some((file, i) => file.oid !== objectIds[spooled.length + i])
+      )
         throw new CaptureError(
           "object-invalid",
           "Git returned an invalid snapshot object inventory.",
         );
-      }
       await rm(captureDirectory, { recursive: true, force: true });
       spoolPath = undefined;
       signal.throwIfAborted();
@@ -631,6 +681,40 @@ export class TurnCheckpointStore {
             oid: objectIds[index]!,
           });
       });
+      const writeTree = async (indexEntries: string[], base?: string) => {
+        const env = { GIT_INDEX_FILE: indexPath };
+        await git(this.repositoryPath, ["read-tree", base ?? "--empty"], signal, undefined, env);
+        await git(
+          this.repositoryPath,
+          ["update-index", "-z", "--index-info"],
+          signal,
+          Buffer.from(indexEntries.join("")),
+          env,
+        );
+        const tree = stripLine(
+          await git(this.repositoryPath, ["write-tree"], signal, undefined, env),
+        );
+        if (!/^[a-f0-9]{40}$/.test(tree))
+          throw new CaptureError("tree-invalid", "Git returned an invalid snapshot tree.");
+        await git(
+          this.repositoryPath,
+          ["update-ref", `${SNAPSHOT_REF_PREFIX}${Date.now()}-${randomUUID()}`, tree],
+          signal,
+        );
+        return tree;
+      };
+      if (originals.length && turn?.before?.state === "available") {
+        const beforeTree = await writeTree(
+          originals.map((file) => file.mode + " " + file.oid + "\t" + file.path + "\0"),
+          turn.before.treeOid,
+        );
+        turn.expandedBefore = {
+          ...turn.before,
+          treeOid: beforeTree,
+          byteCount: turn.before.byteCount + originalBytes,
+          fileCount: turn.before.fileCount + originals.length,
+        };
+      }
       let treeOid: string;
       if (previous && spooled.length === 0 && stored.length === previous.entryCount) {
         // Every previously stored file is unchanged and nothing else exists: the same tree.
@@ -641,33 +725,7 @@ export class TurnCheckpointStore {
           ...stored.map((entry) => `${entry.file.gitMode} ${entry.file.oid}\t${entry.path}\0`),
           ...spooled.map((entry, index) => `${entry.mode} ${objectIds[index]}\t${entry.path}\0`),
         ];
-        const indexEnvironment = { GIT_INDEX_FILE: indexPath };
-        await git(
-          this.repositoryPath,
-          ["read-tree", "--empty"],
-          signal,
-          undefined,
-          indexEnvironment,
-        );
-        await git(
-          this.repositoryPath,
-          ["update-index", "-z", "--index-info"],
-          signal,
-          Buffer.from(indexEntries.join("")),
-          indexEnvironment,
-        );
-        treeOid = stripLine(
-          await git(this.repositoryPath, ["write-tree"], signal, undefined, indexEnvironment),
-        );
-        if (!/^[a-f0-9]{40}$/.test(treeOid))
-          throw new CaptureError("tree-invalid", "Git returned an invalid snapshot tree.");
-        signal.throwIfAborted();
-        // The creation time in the name lets maintenance spare refs of in-flight captures.
-        await git(
-          this.repositoryPath,
-          ["update-ref", `${SNAPSHOT_REF_PREFIX}${Date.now()}-${snapshotId}`, treeOid],
-          signal,
-        );
+        treeOid = await writeTree(indexEntries);
       }
       signal.throwIfAborted();
       if (generation === this.inventoryGeneration) {
@@ -678,7 +736,7 @@ export class TurnCheckpointStore {
           this.inventories.delete(key);
         }
       }
-      return {
+      const capture: CheckpointCapture = {
         state: "available",
         treeOid,
         capturedAt: new Date().toISOString(),
@@ -689,6 +747,8 @@ export class TurnCheckpointStore {
         byteCount,
         durationMs: Date.now() - started,
       };
+      if (scope && turn) turn.indexed = scope.baseline;
+      return capture;
     } catch (error) {
       failure.abort();
       const result =
@@ -700,7 +760,7 @@ export class TurnCheckpointStore {
           : error instanceof CaptureError
             ? unavailableCapture(error.code, error.message)
             : unavailableCapture(
-                "capture-failed",
+                verifyingIndex ? "index-unverified" : "capture-failed",
                 "The checkout could not be captured completely; no partial diff will be shown.",
               );
       return { ...result, fileCount, byteCount, durationMs: Date.now() - started };
@@ -921,15 +981,6 @@ export class TurnCheckpointStore {
   }
 }
 
-class CaptureError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
 type SnapshotFile =
   | { readonly kind: "stored"; readonly file: CachedFile }
   | {
@@ -1087,75 +1138,6 @@ function sameVersion(left: FileVersion, right: FileVersion): boolean {
     left.mtimeMs === right.mtimeMs &&
     left.ctimeMs === right.ctimeMs
   );
-}
-
-function git(
-  cwd: string,
-  args: readonly string[],
-  signal: AbortSignal,
-  input?: Buffer,
-  extraEnv: Record<string, string> = {},
-): Promise<Buffer> {
-  return new Promise((accept, reject) => {
-    const child = execFile(
-      "git",
-      [
-        "-c",
-        "core.fsmonitor=false",
-        "-c",
-        "core.untrackedCache=false",
-        "-c",
-        `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`,
-        ...args,
-      ],
-      {
-        cwd,
-        // Keep normal global/system exclude configuration, but never inherited Git repository overrides.
-        env: isolatedGitEnvironment({ LC_ALL: "C", ...extraEnv }),
-        encoding: "buffer",
-        signal,
-        killSignal: "SIGKILL",
-        maxBuffer: 16 * 1024 * 1024,
-      },
-      (error, stdout, stderr) => {
-        if (!error) {
-          accept(stdout);
-        } else if (
-          args[0] === "rev-parse" &&
-          args[1] === "--show-toplevel" &&
-          error.code === 128 &&
-          /^fatal: (not a git repository|this operation must be run in a work tree)/.test(
-            stderr.toString("utf8"),
-          )
-        ) {
-          reject(
-            new CaptureError(
-              "git-worktree-required",
-              "Git was unavailable for this capture. Start a new turn from a Git checkout to capture before and after changes.",
-            ),
-          );
-        } else {
-          reject(error);
-        }
-      },
-    );
-    child.stdin?.on("error", () => undefined);
-    child.stdin?.end(input);
-  });
-}
-
-function stripLine(buffer: Buffer): string {
-  return buffer.toString("utf8").replace(/\r?\n$/, "");
-}
-
-function nulRecords(buffer: Buffer): string[] {
-  const text = buffer.toString("utf8");
-  if (!Buffer.from(text).equals(buffer) || (text && !text.endsWith("\0")))
-    throw new CaptureError(
-      "inventory-encoding",
-      "Git paths cannot be represented safely by the app.",
-    );
-  return text ? text.slice(0, -1).split("\0") : [];
 }
 
 function isMissing(error: unknown): boolean {
