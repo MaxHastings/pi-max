@@ -935,6 +935,31 @@ test("the whole reply action keeps the instruction and later details together", 
   }
 });
 
+test("a blocked discovery search explains how to recover inside the project", async () => {
+  const { server, launch, file } = await setup((request) => {
+    const tools = request.messages.filter((message) => message.role === "tool");
+    if (!tools.length) return { tool: "find", args: { path: "..", pattern: "**/*.ts" } };
+    if (tools.length === 1) return { tool: "ls", args: { path: "." } };
+    return { text: "Finished inspecting the project." };
+  });
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Build", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Try this", exact: true })).toBeEnabled();
+    const results = server.requests.at(-1)!.messages.filter((message) => message.role === "tool");
+    expect(results[0]?.content).toContain('Use "." for the project root');
+    expect(results[0]?.content).not.toContain("outside.txt");
+    expect(results[1]?.content).toContain("feature.ts");
+    expect(server.requests.every((request) => !request.toolNames.includes("write"))).toBe(true);
+    expect(await readFile(file, "utf8")).toBe("export const feature = true;\n");
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("read-only discovery names the active reader when an extension owns read", async () => {
   const { server, launch, profile } = await setup(() => ({ text: response }));
   const extensions = join(profile, "agent", "extensions");

@@ -1,5 +1,5 @@
 const discoveryScope =
-  "Treat existing code as context, not a requirement. Use at most three tool calls to check the relevant source. Skip build output and .git. Give one small suggestion in two sentences.";
+  "Use existing code as context and follow the current direction even if it changes course. Check relevant source with a few focused lookups relative to the project root. Skip build output and .git. Give one small suggestion in two sentences.";
 
 export const DEFAULT_SUGGESTION_PROMPTS = {
   "refine-direction":
@@ -10,7 +10,7 @@ export const DEFAULT_SUGGESTION_PROMPTS = {
   prepare:
     "Turn this into one concise, actionable development task. Keep the original scope and include a way to verify the result.",
   start:
-    "Complete this task in the current project. Verify the result, then briefly report what changed, what you checked and how I can try it. Stop there.",
+    "Complete this task in the current project. Verify the requested behavior and check a nearby case that could break. Briefly report what changed, how I can try it and what passed, failed or went unchecked. Stop there.",
 };
 
 export type SuggestionPromptAction = keyof typeof DEFAULT_SUGGESTION_PROMPTS;
