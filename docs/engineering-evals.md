@@ -31,6 +31,59 @@ recommendations when interpreting results. The runner checks the captured change
 list and grades behavior independently. It cannot assess every aspect of a diff.
 Fresh profiles and workspaces separate trials. A single journey retains all prior edits.
 
+### Sustained project
+
+Run `pnpm eval:run --suite sustained` with the same provider settings. This longer
+scenario uses the same app, thread and workflow controls across six priorities.
+
+| Visit | Direction                       | Outcomes                                          |
+| ----- | ------------------------------- | ------------------------------------------------- |
+| 1     | Build search                    | Find by title and author                          |
+| 2     | Maintain reading progress       | Finish and reopen one book                        |
+| 3     | Build favorites                 | Star a book and browse the starred list           |
+| 4     | Maintain the archive            | Archive and restore one book                      |
+| 5     | Build search again              | Match a tag and search by series                  |
+| 6     | Maintain reading progress again | Count finished books and calculate the percentage |
+
+The scripted engineer declines the first relevant proposal with **Give me another**.
+After the third direction, the runner leaves an unsent draft, quits Electron and
+opens a new process on the same isolated profile. It selects the original thread
+and checks the draft, direction, change card, workspace files and all behavior
+checks before the next pivot. The report separates visits by phase, including
+multiple visits to the same action. A deliberate decline is recorded separately
+in the workflow log. The exercise targets twelve approvals. The report counts approvals
+separately from success so a correct solution that takes fewer steps can still pass.
+
+**December 12, 2026 run.** With the same Qwen model and low thinking as the shorter
+journeys below, one run at `5a81c3f9` completed all six priorities in 173 seconds.
+The thread contained 25 user turns, including a deliberate decline of title search.
+Pi-Max offered author search, then returned to title search on the next Build turn.
+All 12 approved requests matched their session messages and appeared in Review.
+The restart restored the original thread, draft, direction and first six behaviors.
+No previously passing behavior failed. Native focus was unavailable with the screen
+locked. The approval count was separated from correctness after this run.
+
+Of 94 tool results, three reported errors. Two lookups used filesystem-root paths
+and one test imported a module relative to a script in `/tmp`. The agent recovered
+but wrote `/tmp/check.mjs` outside the workspace. Run live tests in a disposable
+environment. A separate seven-book check combined search, favorites, archiving,
+restoring and reading progress successfully. The scope remains one small project
+with predefined interfaces and scripted approvals. Transfer to a new domain is untested.
+
+### Using the results without tuning to the fixture
+
+Treat each published scenario as a regression check. Once a failure informs a patch,
+rerunning that case measures whether the patch addresses it. To assess broader value,
+choose a fresh task from a different real project before comparing versions. Keep the
+request, model, starting files and budget fixed, then inspect the diff and ask whether
+the recommendation was worth doing. Include a case where leaving the code alone is
+the best outcome. Keep the result separate from fixture scores.
+
+A useful product change should have a reason that makes sense without mentioning
+the benchmark. Keep scripted approval rules and project-specific assumptions in
+`scripts/evals`. If an extra prompt, retry or tool adds time and complexity without
+a repeatable benefit on fresh work, prefer the simpler behavior.
+
 ### Direction changes observed with Qwen
 
 On December 12, 2026 we ran each order once with
@@ -152,6 +205,7 @@ export PI_GUI_MODEL="your-model"
 
 pnpm eval:run
 pnpm eval:run --maintain-first
+pnpm eval:run --suite sustained
 pnpm eval:run --suite pilot
 pnpm eval:run --task dirty-draft --trials 3
 pnpm eval:run --suite examples
