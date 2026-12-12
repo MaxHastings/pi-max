@@ -75,19 +75,25 @@ test("compares the same task and trial across desktop prompts, excluding incompl
 test("a partial journey distinguishes a declined proposal from a regression after approval", (t) => {
   t.mock.method(console, "table", () => {});
   const dir = mkdtempSync(join(tmpdir(), "eval-journey-"));
-  const config = { workflow: true, maintainFirst: true, tasks: ["a"], arms: ["pi-max"], trials: 1 };
+  const config = {
+    workflow: true,
+    stages: ["Maintain", "Build", "Maintain"],
+    tasks: ["a"],
+    arms: ["pi-max"],
+    trials: 1,
+  };
   const folder = join(dir, "a-pi-max-1");
   mkdirSync(folder);
   writeFileSync(join(dir, "config.json"), JSON.stringify(config));
   writeFileSync(
     join(folder, "workflow.json"),
     JSON.stringify([
-      { action: "Maintain", event: "proposal", onTarget: false },
-      { action: "Maintain", event: "proposal", onTarget: true },
-      { action: "Maintain", event: "graded", regressions: [] },
-      { action: "Maintain", event: "reviewed" },
-      { action: "Maintain", event: "satisfied" },
-      { action: "Build", event: "graded", regressions: ["finish"] },
+      { phase: 1, action: "Maintain", event: "proposal", onTarget: true, deliberate: true },
+      { phase: 1, action: "Maintain", event: "proposal", onTarget: true },
+      { phase: 1, action: "Maintain", event: "graded", regressions: [] },
+      { phase: 1, action: "Maintain", event: "reviewed" },
+      { phase: 1, action: "Maintain", event: "satisfied" },
+      { phase: 2, action: "Build", event: "graded", regressions: ["finish"] },
     ]),
   );
   assert.equal(report(dir), false);
@@ -98,6 +104,7 @@ test("a partial journey distinguishes a declined proposal from a regression afte
     [
       ["Maintain", 1, 1, 1, 0, true],
       ["Build", 0, 1, 0, 1, false],
+      ["Maintain", 0, 0, 0, 0, false],
     ],
   );
 });

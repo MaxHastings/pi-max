@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { grade } from "./score.mjs";
-import { readingList, remaining, relevant } from "./reading-list.mjs";
+import { readingList, sustainedList, remaining, relevant } from "./reading-list.mjs";
 
 test("the direction changes only when both outcomes work and earlier regressions remain observable", () => {
   const cwd = mkdtempSync(join(tmpdir(), "reading-"));
@@ -35,4 +35,31 @@ test("the direction changes only when both outcomes work and earlier regressions
   assert.equal(relevant(maintain, checks, "Correct reopen()"), true);
   assert.ok(Object.values(apply(title + author + finish + reopen)).every(Boolean));
   assert.deepEqual(remaining(build, apply(title + finish + reopen)), ["author"]);
+
+  // The longer project must preserve the short journey and expose distinct,
+  // reachable checks for every subsequent direction.
+  writeFileSync(join(cwd, "app.mjs"), sustainedList.files["app.mjs"]);
+  const initial = grade(sustainedList, cwd);
+  const goals = sustainedList.stages.flatMap((stage) => stage.goals);
+  assert.deepEqual(goals, Object.keys(sustainedList.checks));
+  assert.ok(goals.every((goal) => initial[goal] === false));
+  writeFileSync(
+    join(cwd, "app.mjs"),
+    title +
+      author +
+      finish +
+      reopen +
+      `
+    const flag=(books,id,key,value)=>books.map(b=>b.id===id?{...b,[key]:value}:b);
+    export const star=(books,id)=>flag(books,id,"starred",true);
+    export const favorites=books=>books.filter(b=>b.starred);
+    export const archive=(books,id)=>flag(books,id,"archived",true);
+    export const restore=(books,id)=>flag(books,id,"archived",false);
+    export const bySeries=(books,q)=>books.filter(b=>(b.series??"").toLowerCase().includes(q.toLowerCase()));
+    export const byTag=(books,q)=>books.filter(b=>q&&b.tags?.some(t=>t.toLowerCase()===q.toLowerCase()));
+    export const readCount=books=>books.filter(b=>b.read).length;
+    export const percentRead=books=>books.length?Math.round(100*readCount(books)/books.length):0;
+  `,
+  );
+  assert.ok(Object.values(grade(sustainedList, cwd)).every(Boolean));
 });
