@@ -11,7 +11,7 @@ export const DEFAULT_SUGGESTION_PROMPTS = {
   prepare:
     "Turn this into one concise, actionable development task. Keep the original scope and include a way to verify the result.",
   start:
-    "Complete only this task. Preserve unrelated work and the Git index. Use the project for edits and the system temp directory via its environment variable for scratch work. Run focused checks for the requested behavior and one nearby case. Briefly report what changed, how I can try it and what passed, failed or went unchecked. Stop there.",
+    "Complete only this task. Preserve unrelated work and the Git index. Read files with local changes and use the edit tool for focused changes to them. Use the project for edits and the system temp directory via its environment variable for scratch work. Run focused checks for the requested behavior and one nearby case. Briefly report what changed, how I can try it and what passed, failed or went unchecked. Stop there.",
 };
 
 export type SuggestionPromptAction = keyof typeof DEFAULT_SUGGESTION_PROMPTS;

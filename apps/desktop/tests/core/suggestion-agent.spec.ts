@@ -1,5 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { link, mkdir, readFile, symlink, truncate, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
   approvedTask,
@@ -8,11 +9,13 @@ import {
   DEFAULT_SUGGESTION_PROMPTS,
 } from "../../contracts/suggestion-prompts";
 import {
+  commitAllInGitRepo,
   createNamedThread,
   desktopShortcut,
   getSelectedTranscript,
+  initGitRepo,
   launchDesktop,
-  makeGitWorkspace,
+  makeWorkspace,
   makeUserDataDir,
   openNewThreadSurface,
   reviewScopeButton,
@@ -66,9 +69,11 @@ async function setup(
   const server = await startScriptedOpenAiServer(reply);
   const profile = await makeUserDataDir();
   const agentDir = join(profile, "agent");
-  const workspace = await makeGitWorkspace("suggestion-thread");
+  const workspace = await makeWorkspace("suggestion-thread");
+  await initGitRepo(workspace);
   const file = join(workspace, "feature.ts");
   await writeFile(file, "export const feature = true;\n");
+  await commitAllInGitRepo(workspace, "Add feature");
   await writeFile(join(workspace, "..", "outside.txt"), "outside-only content");
   await seedScriptedProvider(agentDir, server.baseUrl);
   const launch = () =>
@@ -1557,6 +1562,77 @@ test("approved work blocks outside files and still accepts local changes", async
     await page.getByTestId("composer").press("Enter");
     await expect(page.getByText("Follow-up complete.", { exact: true })).toBeVisible();
     expect(await readFile(join(file, "..", "..", "chat.txt"), "utf8")).toBe("normal chat");
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("approved work preserves staged and unstaged lines while editing the same file", async ({}, info) => {
+  const calls: ScriptedReply[] = [
+    { tool: "write", args: { path: "feature.ts", content: "replacement" } },
+    { tool: "write", args: { path: "my notes.txt", content: "replacement" } },
+    { tool: "write", args: { path: ".git/task-marker", content: "replacement" } },
+  ];
+  if (process.platform === "darwin") {
+    calls.push({
+      tool: "bash",
+      args: {
+        command:
+          "git status --short && echo inspected; git add feature.ts; echo wrong > feature.ts; echo wrong > 'my notes.txt'",
+      },
+    });
+  }
+  calls.push(
+    { tool: "read", args: { path: "feature.ts" } },
+    {
+      tool: "edit",
+      args: {
+        path: "feature.ts",
+        edits: [{ oldText: "feature = true", newText: "feature = false" }],
+      },
+    },
+    { text: "Focused edit complete." },
+  );
+  const { server, launch, file } = await setup(() => calls.shift()!);
+  const cwd = dirname(file);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
+  const staged = "// staged\nexport const feature = true;\n";
+  const working = staged + "// in progress\n";
+  await writeFile(file, staged);
+  git("add", "feature.ts");
+  const index = git("diff", "--cached");
+  await writeFile(file, working);
+  const notes = join(cwd, "my notes.txt");
+  await writeFile(notes, "draft");
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Create task", exact: true }).click();
+    await page.getByRole("textbox", { name: "Task", exact: true }).fill("Disable the feature.");
+    await page.getByRole("button", { name: "Start task" }).click();
+    await expect(page.getByText("Focused edit complete.", { exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    const results = server.requests.slice(1).map((request) => request.messages.at(-1)?.content);
+    expect(results[0]).toContain("use edit");
+    expect(results[1]).toContain("use edit");
+    expect(results[2]).toContain("Git metadata");
+    if (process.platform === "darwin") expect(results[3]).toContain("inspected");
+    expect(git("diff", "--cached")).toBe(index);
+    expect(await readFile(file, "utf8")).toBe(working.replace("true", "false"));
+    expect(await readFile(notes, "utf8")).toBe("draft");
+    await expect(readFile(join(cwd, ".git", "task-marker"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await waitForTimelineLayout(page);
+    await page.getByTestId("turn-changes").last().getByRole("button", { name: "Review" }).click();
+    await expect(page.locator(".diff-panel__file")).toHaveCount(1);
+    await expect(page.locator('.diff-panel__file[data-file-path="feature.ts"]')).toBeVisible();
+    await expect(page.locator(".review-panel__added").first()).toHaveText("+1");
+    await expect(page.locator(".review-panel__removed").first()).toHaveText("-1");
+    await page.screenshot({ path: info.outputPath("same-file-review.png") });
   } finally {
     await app.close();
     await server.close();
