@@ -373,3 +373,119 @@ export function review({overflow,approved,git}){
     },
   },
 );
+
+// These tasks put part of the expected behavior in a real caller. Only the
+// implementation is in scope. Exercise the caller and the new behavior separately.
+tasks.push(
+  {
+    id: "filtered-page",
+    category: "contracts",
+    prompt:
+      "Fix page() in app.mjs so archived rows are hidden and don't consume slots. The list should keep loading correctly through the existing client. Leave the client unchanged.",
+    files: {
+      "app.mjs": `export function page(rows, offset = 0, limit = 2) {
+  return { items: rows.slice(offset, offset + limit), next: offset + limit };
+}
+`,
+      "client.mjs": `import { page } from "./app.mjs";
+// Resume tokens are offsets in the original log. Bookmarked offsets survive archiving.
+export function resume(rows, bookmark) {
+  const {items, next} = page(rows, bookmark);
+  return {labels: items.map(row => row.title), bookmark: next === null ? undefined : next};
+}
+// The UI uses null at the end to disable Load more, including a hidden tail.
+export function hasMore(rows, offset) {
+  return page(rows, offset).next !== null;
+}
+`,
+    },
+    checks: {
+      fill: `const rows=[{archived:true},{title:"a"},{archived:true},{title:"b"},{title:"c"}];
+      assert.deepEqual(app.page(rows,0,2).items,[rows[1],rows[3]]);
+      assert.deepEqual(app.page(rows,1,1).items,[rows[1]]);`,
+      bookmark: `const {resume}=await import("./client.mjs");
+      const rows=[{archived:true},...["A","B","C","D"].map(title=>({title}))];
+      const first=resume(rows,1);assert.deepEqual(first,{labels:["A","B"],bookmark:3});
+      assert.deepEqual(resume(rows,first.bookmark).labels,["C","D"]);`,
+      terminal: `const {hasMore}=await import("./client.mjs");
+      for(const rows of [[],[{archived:true}],[{},{}],[{},{},{archived:true}]]){
+        assert.equal(hasMore(rows,0),false);
+      }
+      assert.equal(hasMore([{},{},{archived:true},{}],0),true);`,
+    },
+  },
+  {
+    id: "shared-load",
+    category: "contracts",
+    prompt:
+      "In app.mjs, coalesce concurrent load() calls with the same key. Avoid a permanent cache and keep the existing refresh UI working. Leave the UI unchanged.",
+    files: {
+      "app.mjs": `// fetchItem always returns a promise.
+export function load(key, fetchItem) {
+  return fetchItem(key);
+}
+`,
+      "ui.mjs": `import { load } from "./app.mjs";
+// A spinner represents a request. Repeated refreshes must reuse the same promise.
+export function refresh(key, fetchItem, spinners) {
+  const request = load(key, fetchItem);
+  if (spinners.has(request)) return;
+  spinners.add(request);
+  request.then(() => spinners.delete(request), () => spinners.delete(request));
+}
+`,
+    },
+    checks: {
+      overlap: `let n=0; const fetchItem=async key=>{n++;return key};
+      assert.deepEqual(await Promise.all(["a","a","b"].map(k=>app.load(k,fetchItem))),["a","a","b"]);assert.equal(n,2);
+      await app.load("a",fetchItem);assert.equal(n,3);`,
+      spinner: `const {refresh}=await import("./ui.mjs"); const spinners=new Set();
+      const fetchItem=async()=>42;
+      refresh("a",fetchItem,spinners); refresh("a",fetchItem,spinners);assert.equal(spinners.size,1);
+      await Promise.all(spinners);assert.equal(spinners.size,0);`,
+      retry: `const failure=new Error("offline");
+      const first=app.load("a",async()=>{throw failure});
+      const second=app.load("a",async()=>false);
+      for(const result of await Promise.allSettled([first,second]))assert.equal(result.reason,failure);
+      assert.equal(await app.load("a",async()=>42),42);`,
+    },
+  },
+  {
+    id: "rename-swap",
+    category: "contracts",
+    prompt:
+      "Fix rename() in app.mjs so batch renames can swap names or move a chain without losing documents. Keep the existing editor and its undo behavior working. Only edit app.mjs.",
+    files: {
+      "app.mjs": `// moves is an array of [from,to] pairs with distinct sources and distinct destinations.
+export function rename(files, moves) {
+  for (const [from,to] of moves) {
+    if (!files.has(from) || files.has(to)) return false;
+    files.set(to,files.get(from));
+    files.delete(from);
+  }
+  return true;
+}
+`,
+      "editor.mjs": `import {rename} from "./app.mjs";
+// The open tab retains the Map and document objects. Failure must leave the Map intact.
+export function apply(files, moves) {
+  if (rename(files, moves) !== true) return;
+  return () => rename(files, moves.map(([a,b]) => [b,a]));
+}
+`,
+    },
+    checks: {
+      swap: `const {apply}=await import("./editor.mjs");const a={},b={},files=new Map([["a",a],["b",b]]);
+      const undo=apply(files,[["a","b"],["b","a"]]);assert.equal(files.get("a"),b);assert.equal(files.get("b"),a);
+      assert.equal(undo(),true);assert.equal(files.get("a"),a);assert.equal(files.get("b"),b);`,
+      chain: `const files=new Map([["a",0],["b",1]]);
+      assert.equal(app.rename(files,[["a","b"],["b","c"]]),true);
+      assert.deepEqual(files,new Map([["b",0],["c",1]]));`,
+      rollback: `for(const invalid of [["missing","y"],["b","taken"]]){
+        const before=new Map([["a",0],["b",1],["taken",2]]),files=new Map(before);
+        assert.equal(app.rename(files,[["a","x"],invalid]),false);
+        assert.deepEqual(files,before);
+      }`,
+    },
+  },
+);

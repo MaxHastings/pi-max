@@ -8,6 +8,19 @@ import { grade, measure, score } from "./score.mjs";
 
 // Independent passing examples validate the test contracts. Never copy these to a live task.
 const solutions = {
+  "filtered-page": `export function page(rows,offset=0,limit=2){
+ const items=[];
+ for(let i=offset;i<rows.length;i++)if(!rows[i].archived){
+ if(items.length===limit)return {items,next:i};items.push(rows[i])}
+ return {items,next:null}}`,
+  "shared-load": `const m=new Map();export function load(k,f){
+ if(!m.has(k)){const p=f(k);m.set(k,p);const clear=()=>m.delete(k);p.then(clear,clear)}
+ return m.get(k)}`,
+  "rename-swap": `export function rename(files,moves){
+ const values=new Map(moves.map(([key])=>[key,files.get(key)]));
+ if(moves.some(([a,b])=>!files.has(a)||files.has(b)&&!values.has(b)))return false;
+ for(const [a] of moves)files.delete(a);
+ for(const [a,b] of moves)files.set(b,values.get(a));return true}`,
   "dirty-draft": `const m=new Map();const key=(a,b)=>JSON.stringify([a,b]);
  export const save=(a,b,v)=>m.set(key(a,b),v.slice(0,120)),load=(a,b)=>m.get(key(a,b))??""`,
   "command-counts": `export function display(rows,running){
