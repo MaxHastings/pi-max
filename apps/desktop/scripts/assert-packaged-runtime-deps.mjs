@@ -94,14 +94,7 @@ const releaseDir = path.resolve(desktopDir, process.env.PI_APP_TEST_RELEASE_DIR 
 const asarPath = resolveAsarPath(releaseDir, packagePlatform);
 const notificationHelperPath =
   packagePlatform === "darwin"
-    ? path.join(
-        releaseDir,
-        "mac-arm64",
-        "pi-gui.app",
-        "Contents",
-        "MacOS",
-        "pi-gui-notification-status-helper",
-      )
+    ? path.join(path.dirname(asarPath), "..", "MacOS", "pi-gui-notification-status-helper")
     : undefined;
 const pnpmBinary = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const piCodingAgentPackageName = "@earendil-works/pi-coding-agent";
@@ -188,7 +181,7 @@ try {
   });
 
   verifyRequiredPackages(extractedDir);
-  verifyPiDependencyVersions(extractedDir);
+  verifyRuntimeDependencyVersions(extractedDir);
   await verifyPackagedPiRuntime(extractedDir);
   await verifyPackagedRuntimeImports(extractedDir);
   await verifyNativeNodePty(asarPath);
@@ -216,7 +209,9 @@ console.log(`Verified packaged runtime dependencies in ${asarPath}`);
 
 function resolveAsarPath(releaseDir, packagePlatform) {
   if (packagePlatform === "darwin") {
-    return path.join(releaseDir, "mac-arm64", "pi-gui.app", "Contents", "Resources", "app.asar");
+    const macDir = path.join(releaseDir, "mac-arm64");
+    const bundle = existsSync(path.join(macDir, "pi-gui.app")) ? "pi-gui.app" : "Pi-Max.app";
+    return path.join(macDir, bundle, "Contents", "Resources", "app.asar");
   }
 
   if (packagePlatform === "linux") {
@@ -258,17 +253,11 @@ function verifyRequiredPackages(extractedDir) {
   }
 }
 
-function verifyPiDependencyVersions(extractedDir) {
+function verifyRuntimeDependencyVersions(extractedDir) {
   const mismatches = [];
   // Validate the full required graph using the versions Node would resolve.
   // Hoisted packaging can include a dependency but lose its required nested version.
-  const pending = [
-    piCodingAgentPackageName,
-    "@earendil-works/pi-agent-core",
-    "@earendil-works/pi-ai",
-    "@earendil-works/pi-tui",
-    "@earendil-works/chord",
-  ].map((packageName) => path.join(extractedDir, "node_modules", packageName, "package.json"));
+  const pending = [path.join(extractedDir, "package.json")];
   const visited = new Set();
   while (pending.length > 0) {
     const packageFile = pending.pop();
@@ -285,7 +274,8 @@ function verifyPiDependencyVersions(extractedDir) {
       const actualVersion = dependencyFile
         ? JSON.parse(readFileSync(dependencyFile, "utf8")).version
         : undefined;
-      if (!actualVersion || !semver.satisfies(actualVersion, requiredVersion)) {
+      const range = requiredVersion === "workspace:*" ? "*" : requiredVersion;
+      if (!actualVersion || !semver.satisfies(actualVersion, range)) {
         mismatches.push(
           `${path.relative(extractedDir, packageFile)} (${manifest.version}) requires ${dependency}@${requiredVersion}; packaged resolution is ${actualVersion ?? "missing"}`,
         );
@@ -294,7 +284,7 @@ function verifyPiDependencyVersions(extractedDir) {
     }
   }
   if (mismatches.length > 0) {
-    throw new Error(`Packaged Pi dependency versions do not match:\n${mismatches.join("\n")}`);
+    throw new Error(`Packaged runtime dependency versions do not match:\n${mismatches.join("\n")}`);
   }
 }
 

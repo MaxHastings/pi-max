@@ -10,4 +10,5 @@ CSC_IDENTITY_AUTO_DISCOVERY=false pnpm exec electron-builder --mac dmg --arm64 -
   -c.extraMetadata.productName=Pi-Max -c.extraMetadata.version=1.0.2-preview.6 \
   -c.mac.identity=- -c.mac.type=development -c.mac.notarize=false -c.dmg.sign=false
 codesign --verify --deep --strict "$output/mac-arm64/Pi-Max.app"
+PI_APP_TEST_RELEASE_DIR="$output" pnpm run verify:packaged-runtime-deps
 echo "Preview output: $output"
