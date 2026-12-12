@@ -1,18 +1,27 @@
 # Pi-Max
 
-Pi-Max is Max Hastings’s fork of [Matthew Lam’s pi-gui](https://github.com/minghinmatthewlam/pi-gui). It helps you
-decide what to build or fix next. Give [Pi](https://github.com/earendil-works/pi) a project
-direction, ask it to inspect your code, then approve one task and review the resulting diff.
-You can also start with a task you already have in mind.
+**Keep the plan in sight when the coding thread gets long.**
 
-[![Three tasks, one beat. Build adds drums, Maintain fixes a playback reset, and a new direction brings in the bass.](./docs/images/pi-max-pulse.webp)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.6/Pi-Max-Pulse.mp4)
+Pi-Max is a desktop app for the [Pi coding agent](https://github.com/earendil-works/pi).
+Set a project direction once. Each time you choose **Build**, Pi inspects the code
+and suggests the next step. When changes start getting harder, use **Maintain** to
+investigate what’s getting in the way.
 
-**[Watch Pulse with sound · 36 seconds · MP4](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.6/Pi-Max-Pulse.mp4)** · Edited from a live Qwen session in Pi-Max.
+You decide which task to approve and when to change direction. By default, each task
+starts with fresh model context while the conversation stays visible.
 
-**Build** suggests drums and bass for Pulse, a drum machine. We edit the task and
-approve just the drums. Tapping a pad on step 6 sends playback back to step 1.
-**Maintain** finds the reset. After we approve the fix, **Review** shows the one line
-Pi removed. Now playback continues to step 7. Time to bring in the bass.
+[![A Pi-Max session in Dispatch. Three builds, a pagination bug, a focused refactor, then bulk selection.](./docs/images/pi-max-dispatch.webp)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.6/Pi-Max-Dispatch.mp4)
+
+**[Watch the Dispatch demo with sound · 58 seconds · MP4](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.6/Pi-Max-Dispatch.mp4)** · Edited from a live Qwen session in Pi-Max on a sample support app.
+
+Three builds in, Support can pick orders across pages, review the list and export it.
+All 16 tests pass. Then a search turns up **“1–0 of 0 orders.”**
+
+Maintain misses it at first. We share the steps to reproduce it, turn the diagnosis
+into a task and review the pagination refactor on its own. With the bug fixed, we go
+back to Build and add **Select all matching** under the same direction.
+
+Pi-Max is Max Hastings’s fork of [Matthew Lam’s pi-gui](https://github.com/minghinmatthewlam/pi-gui).
 
 ## Download Pi-Max
 
