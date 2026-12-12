@@ -1,5 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { traceTurns } from "./turns.mjs";
+
+function total(events, field) {
+  if (!events.length || events.some((e) => !Number.isFinite(e[field]))) return null;
+  return events.reduce((ms, e) => ms + e[field], 0);
+}
 
 export function report(dir) {
   const read = (file) => JSON.parse(readFileSync(file, "utf8"));
@@ -32,25 +38,36 @@ export function report(dir) {
               e.phase === undefined ? e.action === action : e.phase === index + 1,
             );
             const graded = steps.filter((e) => e.event === "graded");
+            const proposals = steps.filter((e) => e.event === "proposal");
+            const reviewed = steps.filter((e) => e.event === "reviewed");
+            const attempts = steps.filter((e) => e.event === "retry" || e.event === "proposal");
+            const satisfied = steps.find((e) => e.event === "satisfied");
             directions.push({
               id,
               arm,
               trial,
               phase: index + 1,
               action,
-              proposals: steps.filter((e) => e.event === "proposal").length,
+              proposals: proposals.length,
+              retries: attempts.length - proposals.length,
               declined: steps.filter((e) => e.onTarget === false || e.deliberate).length,
               graded: graded.length,
-              reviewed: steps.filter((e) => e.event === "reviewed").length,
+              reviewed: reviewed.length,
               regressions: graded.flatMap((e) => e.regressions).length,
-              satisfied: steps.some((e) => e.event === "satisfied"),
+              satisfied: !!satisfied,
+              discoveryMs: total(attempts, "discoveryMs"),
+              prepareMs: total(proposals, "prepareMs"),
+              taskMs: total(graded, "taskMs"),
+              reviewMs: total(reviewed, "reviewMs"),
+              phaseMs: satisfied?.phaseMs ?? null,
             });
           }
         }
-        if (!existsSync(file)) return { id, trial, arm, status: "missing" };
-        const row = read(file);
+        const row = existsSync(file) ? read(file) : { id, trial, arm, status: "missing" };
         if (row.id !== id || row.trial !== trial || row.arm !== arm)
           throw Error("Mismatched trial in " + file);
+        const trace = join(folder, "trace.jsonl");
+        if (existsSync(trace)) row.turns = traceTurns(trace);
         return row;
       });
       rows.push(...pair);
@@ -67,6 +84,7 @@ export function report(dir) {
   }
   const summary = arms.map((arm) => {
     const runs = rows.filter((r) => r.arm === arm);
+    const turns = runs.flatMap((r) => r.turns ?? []);
     const count = (status) => runs.filter((r) => r.status === status).length;
     const sum = (key) => runs.reduce((s, r) => s + (r[key] ?? 0), 0);
     return {
@@ -81,6 +99,11 @@ export function report(dir) {
       tools: sum("tools"),
       toolErrors: sum("toolErrors"),
       repeats: sum("repeats"),
+      tracedTurns: turns.length,
+      repeatedFailures: total(turns, "repeatedFailures"),
+      successfulRetries: total(turns, "successfulRetries"),
+      overlappingReads: total(turns, "overlappingReads"),
+      priorTurnReads: total(turns, "priorTurnReads"),
       tokens: sum("tokens"),
     };
   });

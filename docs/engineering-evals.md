@@ -450,6 +450,43 @@ private. Session traces and screenshots may include tool output and local paths.
 - `fail` means a completed agent turn missed a check. `timeout` means the turn exceeded
   its budget. `error` covers execution or identity problems. Missing rows remain visible.
 
+### Finding slow or repetitive turns
+
+Start with the direction that took longest to satisfy. The workflow reports
+milliseconds spent waiting for discovery (including retries and declines),
+draft preparation, approved work and opening Review. Inline proposals take
+zero preparation time. `phaseMs` also includes direction entry, screenshots,
+grading and closing Review. It ends when the scripted checks pass. This is a
+proxy for engineer time. The runner uses scripted decisions and does not
+measure how long a person takes to read, rewrite or accept a suggestion.
+Missing timings and unsatisfied phase totals are null.
+
+Run `node scripts/evals/turns.mjs path/to/trace.jsonl` to inspect an existing
+session without a model call. Rebuilding a report also puts these numbers in
+`rows[].turns`. No new production logging is required.
+
+- `elapsedMs` runs from the saved user entry to the final assistant entry,
+  excluding pauses between turns. Check `stop` for interruptions. `toolMs`
+  sums reported durations, which can overlap when tools run concurrently.
+- `firstEditMs` measures time to the first successful direct write or edit.
+  `afterLastEditMs` includes checks and the final response. Both are null
+  without a successful direct edit. Shell changes are invisible to this
+  measure and a scratch write can precede the useful change.
+- `repeatedCalls` counts additional tool results for the same tool and
+  serialized arguments within a turn. `identicalResults` also requires
+  matching content and error status. `repeatedFailures` and `successfulRetries`
+  track further failures and the first subsequent success for those arguments.
+- `overlappingReads` counts successful reads whose requested line range
+  intersects an earlier request for the same path in this turn. Unbounded
+  reads may actually be truncated. `priorTurnReads` counts exact successful
+  reads repeated from the immediately preceding turn, including the output.
+  Shell reads and alternate path spellings are outside both counts.
+
+Inspect the trace before deciding a call was unnecessary. A repeated test
+after an edit can prove the fix. A fresh context may need to read a file again.
+A shell command can also mask a failed subcommand with a successful exit.
+These counts never block a tool or change a correctness grade.
+
 To extend the suite, add a fixture to [tasks.mjs](../scripts/evals/tasks.mjs) and a
 passing example to [score.test.mjs](../scripts/evals/score.test.mjs). Include a nearby
 regression and validate that the starter fails for the intended reason. Assertions run

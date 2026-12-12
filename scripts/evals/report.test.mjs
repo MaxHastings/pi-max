@@ -84,20 +84,49 @@ test("a partial journey distinguishes a declined proposal from a regression afte
   };
   const folder = join(dir, "a-pi-max-1");
   mkdirSync(folder);
+  writeFileSync(
+    join(folder, "trace.jsonl"),
+    JSON.stringify({ type: "message", message: { role: "user" } }),
+  );
   writeFileSync(join(dir, "config.json"), JSON.stringify(config));
   writeFileSync(
     join(folder, "workflow.json"),
     JSON.stringify([
-      { phase: 1, action: "Maintain", event: "proposal", onTarget: true, deliberate: true },
-      { phase: 1, action: "Maintain", event: "proposal", onTarget: true },
-      { phase: 1, action: "Maintain", event: "graded", regressions: [] },
-      { phase: 1, action: "Maintain", event: "reviewed" },
-      { phase: 1, action: "Maintain", event: "satisfied" },
+      { phase: 1, action: "Maintain", event: "retry", discoveryMs: 5 },
+      {
+        phase: 1,
+        action: "Maintain",
+        event: "proposal",
+        onTarget: true,
+        deliberate: true,
+        discoveryMs: 10,
+        prepareMs: 2,
+      },
+      {
+        phase: 1,
+        action: "Maintain",
+        event: "proposal",
+        onTarget: true,
+        discoveryMs: 15,
+        prepareMs: 0,
+      },
+      { phase: 1, action: "Maintain", event: "graded", regressions: [], taskMs: 30 },
+      { phase: 1, action: "Maintain", event: "reviewed", reviewMs: 4 },
+      { phase: 1, action: "Maintain", event: "satisfied", phaseMs: 90 },
       { phase: 2, action: "Build", event: "graded", regressions: ["finish"] },
     ]),
   );
   assert.equal(report(dir), false);
-  const { pairs, directions } = JSON.parse(readFileSync(join(dir, "report.json"), "utf8"));
+  const { pairs, directions, rows } = JSON.parse(readFileSync(join(dir, "report.json"), "utf8"));
+  assert.equal(rows[0].turns[0].stop, "incomplete");
+  assert.equal(directions[0].retries, 1);
+  assert.equal(directions[0].discoveryMs, 30);
+  assert.equal(directions[0].prepareMs, 2);
+  assert.equal(directions[0].taskMs, 30);
+  assert.equal(directions[0].reviewMs, 4);
+  assert.equal(directions[0].phaseMs, 90);
+  assert.equal(directions[1].taskMs, null);
+  assert.equal(directions[1].phaseMs, null);
   assert.equal(pairs, undefined);
   assert.deepEqual(
     directions.map((d) => [d.action, d.declined, d.graded, d.reviewed, d.regressions, d.satisfied]),
