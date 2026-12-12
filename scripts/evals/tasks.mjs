@@ -89,6 +89,8 @@ export function review(rows,entryId) {
   },
   {
     id: "stale-write",
+    example:
+      "For example, if write returns 42, save must resolve to 42. If write throws an error, save must reject with that error.",
     category: "recovery",
     prompt:
       "Two saves for the same path can finish out of order. Serialize writes per path in call order without blocking independent paths. Report each write's own outcome and recover after rejection. Verify.",
