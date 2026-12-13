@@ -1,25 +1,29 @@
 # Pi-Max
 
-**Keep the plan in sight when the coding thread gets long.**
+**Keep building without losing the thread.**
 
 Pi-Max is a desktop app for the [Pi coding agent](https://github.com/earendil-works/pi).
-Set a project direction once. Each time you choose **Build**, Pi inspects the code
-and suggests the next step. When changes start getting harder, use **Maintain** to
-investigate what’s getting in the way.
+Set a **direction** once. Use **Build** as often as you like to get the next proposal,
+or **Create task** when you already know what to do. When the work starts getting
+messy, use **Maintain** to find what needs fixing before you build more.
 
-You decide which task to approve and when to change direction. By default, each task
-starts with fresh model context while the conversation stays visible.
+You edit and approve each task. By default, the agent starts it with fresh context.
+You keep the conversation, the direction and a separate diff for each change.
 
-[![A Pi-Max session in Dispatch. Three builds, a pagination bug, a focused refactor, then bulk selection.](./docs/images/pi-max-dispatch.webp)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.6/Pi-Max-Dispatch.mp4)
+[![Pi-Max builds Pi-Max. A missing Linux file leads to three builds, a slow search, a maintenance regression, a targeted fix and another build.](./docs/images/pi-max-inside.webp)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.6/Pi-Max-Inside.mp4)
 
-**[Watch the Dispatch demo with sound · 58 seconds · MP4](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.6/Pi-Max-Dispatch.mp4)** · Edited from a live Qwen session in Pi-Max on a sample support app.
+**[Pi-Max builds Pi-Max · 90s with sound](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.6/Pi-Max-Inside.mp4)** · [15s vertical cut](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.6/Pi-Max-Short.mp4) · [Session notes and measurements](./docs/inside-pi-max.md)
 
-Three builds in, Support can pick orders across pages, review the list and export it.
-All 16 tests pass. Then a search turns up **“1–0 of 0 orders.”**
+We pointed Pi-Max at its own source and asked it to make file search work in a Linux
+checkout with **86,667 files**. Three builds in, we could find the scheduler.
+Then typing `net` rendered **10,669 file rows**.
 
-Maintain misses it at first. We share the steps to reproduce it, turn the diagnosis
-into a task and review the pagination refactor on its own. With the bug fixed, we go
-back to Build and add **Select all matching** under the same direction.
+Maintain found the bottleneck. The first fix passed its unit tests and hid the
+entire `kernel/` folder when we cleared the search. We used **Request fix** on that
+change, checked it in Electron and went back to Build under the same direction.
+
+The film follows a live Qwen session in an isolated copy. The search changes are
+experimental and aren't in the downloadable preview.
 
 Pi-Max is Max Hastings’s fork of [Matthew Lam’s pi-gui](https://github.com/minghinmatthewlam/pi-gui).
 
