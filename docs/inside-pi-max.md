@@ -13,7 +13,8 @@ The direction stayed the same for four builds and a maintenance pass.
 The edit combines screen recordings, screenshots and explanatory graphics. Playwright
 operated the desktop controls. We chose the tasks, rewrote proposals, rebuilt the
 prototype and tested it in separate Electron windows against a local Linux 6.12
-checkout. The search changes are experimental. The film ends on a proposed next step.
+checkout. Preview 7 ships the reviewed file search changes. The film ends on a
+proposed next step, jumping directly to a line. The timings below are from the prototype.
 
 ## What happened between cuts
 

@@ -22,14 +22,15 @@ Maintain found the bottleneck. The first fix passed its unit tests and hid the
 entire `kernel/` folder when we cleared the search. We used **Request fix** on that
 change, checked it in Electron and went back to Build under the same direction.
 
-The film follows a live Qwen session in an isolated copy. The search changes are
-experimental and aren't in the downloadable preview.
+The film follows a live Qwen session in an isolated copy. Preview 7 includes the
+reviewed search changes. Try `sched core.c` or paste `kernel/sched/core.c:42:7` in
+**Files**. Press Enter to open a single match. Jumping to the line is still a proposal.
 
 Pi-Max is Max Hastings’s fork of [Matthew Lam’s pi-gui](https://github.com/minghinmatthewlam/pi-gui).
 
 ## Download Pi-Max
 
-**[Download the Apple Silicon Mac preview (.dmg)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.6/Pi-Max-1.0.2-preview.6-arm64.dmg)** · [Release notes and SHA-256](https://github.com/MaxHastings/pi-max/releases/tag/pi-max-v1.0.2-preview.6)
+**[Download the Apple Silicon Mac preview (.dmg)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.7/Pi-Max-1.0.2-preview.7-arm64.dmg)** · [Release notes and SHA-256](https://github.com/MaxHastings/pi-max/releases/tag/pi-max-v1.0.2-preview.7)
 
 This preview is ad-hoc signed, without an Apple Developer ID signature or notarization.
 macOS may block it. Check the download against the release checksum or
