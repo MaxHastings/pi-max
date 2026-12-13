@@ -86,7 +86,11 @@ export function FileExplorer({
         : visibleFiles,
     [visibleFiles, filterActive, matchLimit],
   );
-  const tree = useMemo(() => buildFileTree(renderedFiles), [renderedFiles]);
+  const expandedFolders = filterActive ? undefined : expanded;
+  const tree = useMemo(
+    () => buildFileTree(renderedFiles, expandedFolders),
+    [renderedFiles, expandedFolders],
+  );
 
   function handleFilterKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
     if (event.key !== "Enter" || event.nativeEvent.isComposing || event.repeat) return;

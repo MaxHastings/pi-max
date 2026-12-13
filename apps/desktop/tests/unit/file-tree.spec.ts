@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { buildFileTree, filterWorkspaceFiles } from "../../src/features/workbench/file-tree";
+import {
+  buildFileTree,
+  filterWorkspaceFiles,
+  type FileTreeNode,
+} from "../../src/features/workbench/file-tree";
 
 test("filterWorkspaceFiles keeps ancestor paths by filtering files then building the tree", () => {
   const files = ["README.md", "src/app.ts", "src/lib/util.ts", "docs/guide.md"];
@@ -64,4 +68,45 @@ test("literal matches win over compiler position suffix stripping", () => {
 test("buildFileTree sorts directories before files", () => {
   const tree = buildFileTree(["zeta.ts", "src/app.ts", "alpha.ts"]);
   expect(tree.map((node) => node.name)).toEqual(["src", "alpha.ts", "zeta.ts"]);
+});
+
+function paths(nodes: readonly FileTreeNode[]): string[] {
+  return nodes.flatMap((node) => [node.path, ...paths(node.children)]);
+}
+
+test("Files builds only visible rows and preserves closed folders for expansion", () => {
+  const files = ["README.md", "src/app.ts", "src/lib/util.ts", "src/lib/deep/other.ts"];
+  expect(paths(buildFileTree(files, new Set()))).toEqual(["src", "README.md"]);
+  expect(paths(buildFileTree(files, new Set(["src"])))).toEqual([
+    "src",
+    "src/lib",
+    "src/app.ts",
+    "README.md",
+  ]);
+  expect(buildFileTree(files, new Set(["src", "src/lib", "src/lib/deep"]))).toEqual(
+    buildFileTree(files),
+  );
+});
+
+test("a collapsed prefix preserves similarly named siblings and works with unsorted paths", () => {
+  const files = [
+    "src/lib/util.ts",
+    "src/lib/deep/other.ts",
+    "src/library/app.ts",
+    "other/file.ts",
+    "src/lib2/util.ts",
+    "src/lib/another.ts",
+  ];
+  const expanded = new Set(["src", "src/library", "src/lib2"]);
+  const tree = buildFileTree(files, expanded);
+  expect(paths(tree)).toEqual([
+    "other",
+    "src",
+    "src/lib",
+    "src/lib2",
+    "src/lib2/util.ts",
+    "src/library",
+    "src/library/app.ts",
+  ]);
+  expect(buildFileTree([...files].reverse(), expanded)).toEqual(tree);
 });
