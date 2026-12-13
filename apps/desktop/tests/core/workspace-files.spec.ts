@@ -542,6 +542,16 @@ test("Files searches beyond the first page and clears back to the full explorer"
     await input.fill("");
     await expect(tools).toBeVisible();
     await expect(more).toHaveCount(0);
+    const selected = tree.locator('[data-file-path="tools/item-final.ts"]');
+    await expect(selected).toBeVisible();
+    await expect(selected).toHaveClass(/file-workbench__tree-row--selected/);
+    await tools.click();
+    await expect(tools).toHaveAttribute("aria-expanded", "false");
+    await expect(selected).toHaveCount(0);
+    await expect(tab).toHaveText(/item-final\.ts/);
+    await tools.click();
+    await expect(tools).toHaveAttribute("aria-expanded", "true");
+    await expect(selected).toBeVisible();
   } finally {
     await app.close();
   }

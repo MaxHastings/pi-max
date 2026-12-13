@@ -34,7 +34,11 @@ function matchTerms(files: readonly string[], terms: readonly string[]): readonl
   });
 }
 
-export function buildFileTree(files: readonly string[]): readonly FileTreeNode[] {
+// Review and search need the complete tree. Files can omit the children of closed folders.
+export function buildFileTree(
+  files: readonly string[],
+  expanded?: ReadonlySet<string>,
+): readonly FileTreeNode[] {
   const root: MutableFileTreeNode = {
     name: "",
     path: "",
@@ -42,7 +46,10 @@ export function buildFileTree(files: readonly string[]): readonly FileTreeNode[]
     children: [],
     childrenByKey: new Map(),
   };
+  // Adjacent paths often share a closed folder. Include the slash so "lib/" never hides "library/".
+  let collapsedPrefix = "";
   for (const filePath of files) {
+    if (collapsedPrefix && filePath.startsWith(collapsedPrefix)) continue;
     const parts = filePath.split("/").filter(Boolean);
     let cursor = root;
     let nodePath = "";
@@ -65,6 +72,10 @@ export function buildFileTree(files: readonly string[]): readonly FileTreeNode[]
         cursor.childrenByKey.set(childKey, next);
       }
       if (!isFile) {
+        if (expanded && !expanded.has(nodePath)) {
+          collapsedPrefix = `${nodePath}/`;
+          break;
+        }
         cursor = next;
       }
     }
