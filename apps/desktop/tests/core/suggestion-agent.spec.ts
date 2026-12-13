@@ -555,8 +555,8 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
     await waitForTimelineLayout(page);
     await chooser.getByRole("button", { name: "Try this" }).click();
     const dialog = page.getByRole("region", { name: "Review task" });
-    await expect(dialog.getByRole("textbox")).toHaveValue("");
-    await expect(dialog.getByRole("textbox")).not.toBeEditable();
+    await expect(dialog.getByRole("textbox", { name: "Task", exact: true })).toHaveValue("");
+    await expect(dialog.getByRole("textbox", { name: "Task", exact: true })).not.toBeEditable();
     await expect(dialog.getByRole("button", { name: "Start task" })).toBeDisabled();
     await expect(dialog.getByText("Original recommendation")).toBeVisible();
     await expect(dialog.locator("pre").first()).toBeHidden();
@@ -574,7 +574,7 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
     expect(scope.content).toContain(buildMessage);
     expect(scope.content).not.toContain(changedBuild);
     finishCleanup.open();
-    await expect(dialog.getByRole("textbox")).toHaveValue(cleaned);
+    await expect(dialog.getByRole("textbox", { name: "Task", exact: true })).toHaveValue(cleaned);
     const startTask = dialog.getByRole("button", { name: "Start task" });
     await expect(startTask).toBeEnabled();
     expect(await readFile(file, "utf8")).toBe("export const feature = true;\n");
@@ -617,7 +617,7 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
 
     await waitForTimelineLayout(page);
     await changes.getByRole("button", { name: "Request fix" }).click();
-    await fix.getByRole("textbox").fill("The list shows duplicates");
+    await fix.getByRole("textbox", { name: "Task", exact: true }).fill("The list shows duplicates");
     await fix.getByRole("button", { name: "Start task" }).click();
     await expect(assistant.getByText("Checked duplicate paths.")).toBeVisible();
     const repair = server.requests.at(-1)!;
@@ -798,7 +798,7 @@ test("fresh suggestion contexts stay in one thread and Keep prior context surviv
     expect(cleanup.messages.map((m) => m.role)).toEqual(["system", "user", "user"]);
     await expect(review.getByRole("button", { name: "Start task" })).toBeDisabled();
     await review.getByRole("button", { name: "Use original" }).click();
-    await expect(review.getByRole("textbox")).toHaveValue(response);
+    await expect(review.getByRole("textbox", { name: "Task", exact: true })).toHaveValue(response);
     expect(requestText(cleanup)).toBe(response);
     await review.getByRole("button", { name: "Start task" }).click();
     await expect(resumed.getByRole("button", { name: "Build" })).toBeEnabled();
@@ -935,7 +935,7 @@ test("Use original skips a slow rewrite and only the approved wording starts wor
     await expect.poll(() => server.requests.length).toBe(2);
     await expect(review.getByRole("button", { name: "Start task" })).toBeDisabled();
     await review.getByRole("button", { name: "Use original" }).click();
-    const draft = review.getByRole("textbox");
+    const draft = review.getByRole("textbox", { name: "Task", exact: true });
     await expect(draft).toHaveValue(response);
     await expect(draft).toBeFocused();
     await expect(review.getByRole("status")).toBeEmpty();
@@ -976,7 +976,7 @@ test("review survives malformed cleanup, ignores late rewrites and reopens after
     await page.getByRole("button", { name: "Build", exact: true }).click();
     await page.getByRole("button", { name: "Try this" }).click();
     const dialog = page.getByRole("region", { name: "Review task" });
-    const field = dialog.getByRole("textbox");
+    const field = dialog.getByRole("textbox", { name: "Task", exact: true });
     for (let i = 0; i < 2; i++) {
       await expect(dialog.getByRole("alert")).toContainText("Edit the original");
       await expect(field).toHaveValue("");
@@ -1004,14 +1004,16 @@ test("review survives malformed cleanup, ignores late rewrites and reopens after
     expect(server.requests).toHaveLength(requestsBeforeSave);
     await page.getByRole("button", { name: "Try this" }).click();
     await expect(
-      page.getByRole("region", { name: "Review task" }).getByRole("textbox"),
+      page
+        .getByRole("region", { name: "Review task" })
+        .getByRole("textbox", { name: "Task", exact: true }),
     ).toHaveValue(cleaned);
     const rewrite = server.requests.at(-1)!;
     expect(rewrite.messages.at(-2)?.content).toContain(direction);
     expect(rewrite.messages.map((m) => m.content).join("\n")).not.toContain(laterDirection);
     await page
       .getByRole("region", { name: "Review task" })
-      .getByRole("textbox")
+      .getByRole("textbox", { name: "Task", exact: true })
       .fill("Keep my changes");
     await page
       .getByRole("region", { name: "Review task" })
@@ -1044,7 +1046,7 @@ test("the whole reply action keeps the instruction and later details together", 
     await page.getByTestId("send").click();
     await page.getByRole("button", { name: "Create task from entire reply" }).click();
     const dialog = page.getByRole("region", { name: "Create task" });
-    await expect(dialog.getByRole("textbox")).toHaveValue(cleaned);
+    await expect(dialog.getByRole("textbox", { name: "Task", exact: true })).toHaveValue(cleaned);
     await expect(dialog.locator("pre")).toHaveText(longReply);
     expect(requestText(server.requests.at(-1)!)).toBe(longReply);
     await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -1218,7 +1220,7 @@ test("printed markup in chat, approved work and Give me another never resends au
     await expect(create).toBeEnabled();
     await create.click();
     const dialog = page.getByRole("region", { name: "Create task" });
-    await dialog.getByRole("textbox").fill("Check the feature.");
+    await dialog.getByRole("textbox", { name: "Task", exact: true }).fill("Check the feature.");
     await dialog.getByRole("button", { name: "Start task" }).click();
     await expect(printed).toHaveCount(2);
     await expect(create).toBeEnabled();

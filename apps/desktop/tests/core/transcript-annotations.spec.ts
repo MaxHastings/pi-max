@@ -153,7 +153,9 @@ test("highlighted text creates a task scoped to the rendered words and preserves
     await action.click();
     const dialog = page.getByRole("region", { name: "Create task" });
     await expect(dialog.locator("pre")).toHaveText("Restore the last file");
-    await expect(dialog.getByRole("textbox")).toHaveValue("Restore the last file");
+    await expect(dialog.getByRole("textbox", { name: "Task", exact: true })).toHaveValue(
+      "Restore the last file",
+    );
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(page.getByTestId("composer")).toHaveValue("Save my draft");
   } finally {

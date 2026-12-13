@@ -124,7 +124,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await measure(
       "build",
       page.getByRole("button", { name: "Build", exact: true }),
-      /one useful capability to add next/,
+      DEFAULT_SUGGESTION_PROMPTS["next-step"],
     );
     await expect(proposal.getByRole("button", { name: "Start task", exact: true })).toBeVisible();
     await expect(
@@ -152,7 +152,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await measure(
       "maintain",
       page.getByRole("button", { name: "Maintain", exact: true }),
-      /source of friction/,
+      DEFAULT_SUGGESTION_PROMPTS.maintain,
     );
     await expect(proposal.getByRole("button", { name: "Start task", exact: true })).toBeVisible();
     await expect(
@@ -167,10 +167,16 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await page.screenshot({ path: testInfo.outputPath("live-maintain-turn.png") });
 
     await waitForTimelineLayout(page);
-    const startTask = proposal.getByRole("button", { name: "Start task", exact: true });
     const approved = await proposal.locator(".task-proposal__text").innerText();
     expect(approved).toMatch(/getNote|app\.ts|index/i);
     await expect(page.getByRole("dialog")).toHaveCount(0);
+    await proposal.getByRole("button", { name: "Edit", exact: true }).click();
+    const task = page.getByRole("textbox", { name: "Task", exact: true });
+    await expect(task).toHaveValue(approved.trim());
+    const files = page.getByLabel("Files Pi may read and edit", { exact: true });
+    await files.fill("app.ts");
+    await expect(page.getByTestId("task-file-scope")).toContainText("No shell");
+    const startTask = page.locator(".task-draft").getByRole("button", { name: "Start task" });
     await expect(startTask).toBeEnabled();
     const startingAt = performance.now();
     await startTask.click();
@@ -199,6 +205,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await waitForTimelineLayout(page);
     await changeCard.getByRole("button", { name: "Request fix" }).click();
     const fix = page.getByRole("region", { name: "Request a fix" });
+    await expect(files).toHaveValue("app.ts");
     await expect(fix.locator("pre")).toContainText("app.ts");
     await expect(fix.locator("pre")).toContainText(approved.trim());
     await expect(fix.getByRole("button", { name: "Start task" })).toBeDisabled();
