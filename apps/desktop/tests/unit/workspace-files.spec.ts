@@ -149,6 +149,17 @@ test("lists a folder its enclosing repository ignores from disk", async () => {
   expect(await listWorkspaceFiles(workspacePath, { force: true })).toEqual(["main.ts"]);
 });
 
+test("explicit limits neither reuse nor replace the default Git listing", async () => {
+  const { path, git } = await makeGitRepo("repo-max-files");
+  await writeFile(join(path, "a.ts"), "");
+  await writeFile(join(path, "b.ts"), "");
+  git("add", ".");
+  expect(await listWorkspaceFiles(path)).toEqual(["a.ts", "b.ts"]);
+  expect(await listWorkspaceFiles(path, { maxFiles: 1 })).toEqual(["a.ts"]);
+  expect(await listWorkspaceFiles(path, { maxFiles: 0, force: true })).toEqual([]);
+  expect(await listWorkspaceFiles(path)).toEqual(["a.ts", "b.ts"]);
+});
+
 test("returns an empty list for a missing folder", async () => {
   const files = await listWorkspaceFiles(join(tmpdir(), "pi-gui-missing-workspace-files"), {
     force: true,
