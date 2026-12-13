@@ -12,7 +12,8 @@ const fileCache = new Map<string, { files: string[]; timestamp: number }>();
 const CACHE_TTL_MS = 30_000;
 const CACHE_MAX_ENTRIES = 20;
 const MAX_PREVIEW_BYTES = 200 * 1024;
-const DEFAULT_MAX_FILES = 20_000;
+const WALK_MAX_FILES = 20_000;
+const GIT_LIST_MAX_FILES = 100_000;
 const ALWAYS_IGNORED_NAMES = new Set([".git", "node_modules", ".DS_Store"]);
 const GIT_LIST_MAX_BUFFER = 64 * 1024 * 1024;
 const GIT_LIST_TIMEOUT_MS = 15_000;
@@ -29,16 +30,17 @@ export async function listWorkspaceFiles(
   workspacePath: string,
   options: ListWorkspaceFilesOptions = {},
 ): Promise<string[]> {
-  const cached = fileCache.get(workspacePath);
+  // Only default listings share the workspace cache. A smaller request must not truncate it.
+  const cacheable = options.maxFiles === undefined;
+  const cached = cacheable ? fileCache.get(workspacePath) : undefined;
   if (!options.force && cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
     return cached.files;
   }
 
-  const maxFiles = options.maxFiles ?? DEFAULT_MAX_FILES;
   const files =
-    (await listGitCheckoutFiles(workspacePath, maxFiles)) ??
-    (await walkWorkspaceFiles(workspacePath, maxFiles));
-  rememberListedFiles(workspacePath, files);
+    (await listGitCheckoutFiles(workspacePath, options.maxFiles ?? GIT_LIST_MAX_FILES)) ??
+    (await walkWorkspaceFiles(workspacePath, options.maxFiles ?? WALK_MAX_FILES));
+  if (cacheable) rememberListedFiles(workspacePath, files);
   return files;
 }
 

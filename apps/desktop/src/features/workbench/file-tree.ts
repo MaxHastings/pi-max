@@ -13,12 +13,25 @@ interface MutableFileTreeNode {
   readonly childrenByKey: Map<string, MutableFileTreeNode>;
 }
 
+// A real filename ending in ":42" takes precedence over a pasted compiler location.
 export function filterWorkspaceFiles(files: readonly string[], query: string): readonly string[] {
   const needle = query.trim().toLowerCase();
-  if (!needle) {
-    return files;
-  }
-  return files.filter((filePath) => filePath.toLowerCase().includes(needle));
+  if (!needle) return files;
+  const terms = needle.split(/\s+/);
+  const matches = matchTerms(files, terms);
+  if (matches.length) return matches;
+
+  const pathTerms = terms.map((term) => term.replace(/:\d+(?::\d+)?$/, "") || term);
+  return pathTerms.some((term, index) => term !== terms[index])
+    ? matchTerms(files, pathTerms)
+    : matches;
+}
+
+function matchTerms(files: readonly string[], terms: readonly string[]): readonly string[] {
+  return files.filter((filePath) => {
+    const haystack = filePath.toLowerCase();
+    return terms.every((term) => haystack.includes(term));
+  });
 }
 
 export function buildFileTree(files: readonly string[]): readonly FileTreeNode[] {

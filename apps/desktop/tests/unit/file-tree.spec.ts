@@ -32,6 +32,35 @@ test("filterWorkspaceFiles keeps ancestor paths by filtering files then building
   ]);
 });
 
+test("filterWorkspaceFiles supports space-separated terms in any order", () => {
+  const files = ["src/sched/core.c", "src/sched/sched.c", "src/io/core.c", "docs/core.md"];
+  expect(filterWorkspaceFiles(files, "   ")).toBe(files);
+  expect(filterWorkspaceFiles(files, "sched core.c")).toEqual(["src/sched/core.c"]);
+  expect(filterWorkspaceFiles(files, "core.c sched")).toEqual(["src/sched/core.c"]);
+  expect(filterWorkspaceFiles(files, "  src   CORE ")).toEqual([
+    "src/sched/core.c",
+    "src/io/core.c",
+  ]);
+});
+
+test("pasted compiler locations match the path with line and column stripped", () => {
+  const files = ["kernel/sched/core.c", "kernel/sched/core.h", "kernel/time/timer.c"];
+  expect(filterWorkspaceFiles(files, "kernel/sched/core.c:42:7")).toEqual(["kernel/sched/core.c"]);
+  expect(filterWorkspaceFiles(files, "kernel/sched/core.c:42")).toEqual(["kernel/sched/core.c"]);
+  expect(filterWorkspaceFiles(files, "timer.c:10")).toEqual(["kernel/time/timer.c"]);
+  expect(filterWorkspaceFiles(files, "sched/core")).toEqual([
+    "kernel/sched/core.c",
+    "kernel/sched/core.h",
+  ]);
+});
+
+test("literal matches win over compiler position suffix stripping", () => {
+  const files = ["src/log", "src/log:42"];
+  expect(filterWorkspaceFiles(files, "src/log:42")).toEqual(["src/log:42"]);
+  expect(filterWorkspaceFiles(files, "src/log:42:7")).toEqual(["src/log", "src/log:42"]);
+  expect(filterWorkspaceFiles(files, "src/log")).toEqual(["src/log", "src/log:42"]);
+});
+
 test("buildFileTree sorts directories before files", () => {
   const tree = buildFileTree(["zeta.ts", "src/app.ts", "alpha.ts"]);
   expect(tree.map((node) => node.name)).toEqual(["src", "alpha.ts", "zeta.ts"]);

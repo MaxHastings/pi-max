@@ -86,7 +86,8 @@ test("toggles the diff panel from the keyboard shortcut and renders changed file
     await createNamedThread(window, "Diff test");
 
     const topbarActions = window.locator(".topbar__actions");
-    await expect(topbarActions.locator(".topbar__icon")).toHaveCount(1);
+    await expect(topbarActions.getByLabel("Thread actions")).toBeVisible();
+    await expect(topbarActions.locator(".topbar__icon")).toHaveCount(2);
     await expect(topbarActions.getByLabel("Toggle side panel")).toBeVisible();
     await expect(topbarActions.getByLabel("Toggle side panel")).toHaveAttribute(
       "aria-pressed",
