@@ -5,7 +5,7 @@ const discoveryScope = `Use existing code as context and follow the current dire
 export const DEFAULT_SUGGESTION_PROMPTS = {
   "refine-direction":
     "Clarify this project direction in no more than a few sentences. Preserve its intent.",
-  "next-step": `Find one useful capability to add next for the current project direction. For an empty project, suggest a first step. ${discoveryScope}`,
+  "next-step": `Identify the intended workflow from the direction and available docs and source. Check what already works. Propose one small, observable missing step in that workflow, even for a new project. Avoid inventing a different interface. If missing context would change the choice, ask one focused question instead of proposing a task. ${discoveryScope}`,
   maintain: `Check the current files for a concrete obstacle to the project direction. If the goal is met or you cannot verify a blocker, say so and stop without proposing a task. Otherwise explain what is blocked and suggest one small fix. ${discoveryScope}`,
   another: `Given the same context, suggest one different small step. ${proposal}`,
   prepare:
