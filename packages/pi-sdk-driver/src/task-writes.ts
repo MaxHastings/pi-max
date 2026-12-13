@@ -147,15 +147,66 @@ export function requestsBulkCleanup(command: string): boolean {
   return cleanup();
 }
 
+// Only existing project-relative names can be selected. Check every component
+// without following links, both before approval runs and again at tool dispatch.
+async function selectedFile(root: string, path: string): Promise<boolean> {
+  if (
+    !path ||
+    isAbsolute(path) ||
+    isPathAlias(path) ||
+    /[\\:]/.test(path) ||
+    Array.from(path).some((char) => char.charCodeAt(0) < 32)
+  )
+    return false;
+  const parts = path.split("/");
+  if (parts.some((part) => !part || part === "." || part === ".." || part.toLowerCase() === ".git"))
+    return false;
+  let entry = root;
+  for (const [index, part] of parts.entries()) {
+    entry = join(entry, part);
+    const info = await lstat(entry).catch(() => undefined);
+    if (!info || info.isSymbolicLink()) return false;
+    if (index === parts.length - 1) return info.isFile() && info.nlink === 1;
+    if (!info.isDirectory()) return false;
+  }
+  return false;
+}
+
+const FILES_TOOLS = ["read", "edit"];
+
+// Built-ins only: an extension shadowing "read" or "edit" is not what was granted.
+function fileTools(session: AgentSession, active: readonly string[]): string[] {
+  const registered = new Map(
+    session.getAllTools().map((tool) => [tool.name, tool.sourceInfo.path]),
+  );
+  return FILES_TOOLS.filter(
+    (name) => active.includes(name) && registered.get(name) === `builtin:${name}`,
+  );
+}
+
 // Keep Pi's shell process handling, output streaming, timeouts and cancellation.
 // Only the validated execution arguments change. The transcript keeps the original command.
 export async function withTaskWrites(
   session: AgentSession,
   workspace: string,
-  prompt: () => Promise<void>,
+  prompt: (normalTools?: string[]) => Promise<void>,
+  scope?: { readonly files: readonly string[] },
 ): Promise<void> {
   const root = await realpath(workspace);
-  const changes = await localChanges(root).catch(() => undefined);
+  const allowed = scope && new Set(scope.files);
+  if (allowed) {
+    if (!allowed.size) throw new Error("Select at least one file for this task.");
+    for (const path of allowed) {
+      if (!(await selectedFile(root, path))) {
+        throw new Error(
+          "Select existing regular project files only. Check the paths and avoid links or Git metadata.",
+        );
+      }
+    }
+  }
+  const previousTools = allowed ? session.getActiveToolNames() : undefined;
+  const taskTools = previousTools && fileTools(session, previousTools);
+  const changes = allowed ? undefined : await localChanges(root).catch(() => undefined);
   const policy = shellPolicy(changes);
   const previous = session.agent.beforeToolCall;
   let scratch: Promise<string> | undefined;
@@ -166,6 +217,19 @@ export async function withTaskWrites(
       args,
       toolCall: { name },
     } = context;
+    if (allowed && taskTools) {
+      if (!taskTools.includes(name)) {
+        return { block: true, reason: "Selected files only. No shell or whole-file writes." };
+      }
+      const path = args && typeof args === "object" && "path" in args ? args.path : undefined;
+      if (typeof path !== "string" || !allowed.has(path) || !(await selectedFile(root, path))) {
+        return {
+          block: true,
+          reason: "This file is not one you selected or is no longer a regular file.",
+        };
+      }
+      return result;
+    }
     if (!args || typeof args !== "object") return result;
     if (name === "write" || name === "edit") {
       const target =
@@ -228,9 +292,12 @@ export async function withTaskWrites(
     return result;
   };
   try {
-    await prompt();
+    if (taskTools) session.setActiveToolsByName(taskTools);
+    await prompt(previousTools);
   } finally {
     if (previous) session.agent.beforeToolCall = previous;
     else delete session.agent.beforeToolCall;
+    // Ordinary work keeps the loadout it had before the task.
+    if (previousTools) session.setActiveToolsByName(previousTools);
   }
 }

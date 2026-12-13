@@ -204,7 +204,9 @@ export interface SyncWorkspaceResult {
 }
 
 export interface SendMessageOptions {
-  readonly toolMode?: "read-only" | "none" | "workspace";
+  readonly toolMode?: "read-only" | "none" | "workspace" | "files";
+  /** Files a "files" task may edit in place; resolved against the workspace. */
+  readonly files?: readonly string[];
   /** Sends as literal text and tags the persisted user message. */
   readonly messageTag?: string;
   readonly freshContextId?: string;
@@ -1148,7 +1150,8 @@ export class SessionSupervisor {
     // A command can wait on the person (a sign-in dialog), so a reload waits for it. Counted
     // from here so a pending reload cannot start during the awaits before pi runs it.
     if (isExtensionCommand) record.extensionCommandsRunning += 1;
-    const restricted = input.toolMode === "read-only" || input.toolMode === "none";
+    const restricted =
+      input.toolMode === "read-only" || input.toolMode === "none" || input.toolMode === "files";
     if (restricted) this.restrictedSessions.add(session);
     try {
       await this.sendCheckedMessage(record, session, input, isExtensionCommand);
@@ -1329,6 +1332,10 @@ export class SessionSupervisor {
           };
           if (input.toolMode === "workspace") {
             await withTaskWrites(session, record.workspace.path, prompt);
+          } else if (input.toolMode === "files") {
+            await withTaskWrites(session, record.workspace.path, prompt, {
+              files: input.files ?? [],
+            });
           } else if (input.toolMode) {
             await this.promptWithRestrictedTools(
               session,
