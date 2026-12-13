@@ -109,6 +109,44 @@ function quote(value: string): string {
   return "'" + value.replaceAll("'", "'\\''") + "'";
 }
 
+// Catch direct cleanup requests before dispatching any part of a command chain.
+// This is an accident guard, not a shell interpreter: scripts, expansions and
+// indirect invocations can still remove files within the OS write boundary.
+export function requestsBulkCleanup(command: string): boolean {
+  const words: string[] = [];
+  function cleanup(): boolean {
+    let index = 0;
+    while (/^(?:\w+=|(?:env|command|exec|sudo)$)/.test(words[index] ?? "")) index++;
+    const program = words[index]?.split("/").pop();
+    const args = words.slice(index + 1);
+    if (program === "rm") {
+      for (const arg of args) {
+        if (arg === "--") break;
+        if (/^(?:--recursive|-[a-zA-Z]*[rR][a-zA-Z]*)$/.test(arg)) return true;
+      }
+    }
+    if (program === "make" || program === "gmake") return args.includes("clean");
+    if (program !== "cargo" && program !== "git") return false;
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i]!;
+      if (arg === "-C" || (program === "git" && arg === "-c")) i++;
+      else if (!arg.startsWith("-") && !arg.startsWith("+")) return arg === "clean";
+    }
+    return false;
+  }
+  // Keep quoted arguments together so searches for cleanup examples stay usable.
+  const tokens = /'[^']*'|"(?:\\.|[^"\\])*"|[;&|()\n]|[^\s;&|()'"]+/g;
+  for (const [token] of command.replaceAll("\\\n", "").matchAll(tokens)) {
+    if (/^[;&|()\n]$/.test(token)) {
+      if (cleanup()) return true;
+      words.length = 0;
+    } else {
+      words.push(/^['"]/.test(token) ? token.slice(1, -1) : token);
+    }
+  }
+  return cleanup();
+}
+
 // Keep Pi's shell process handling, output streaming, timeouts and cancellation.
 // Only the validated execution arguments change. The transcript keeps the original command.
 export async function withTaskWrites(
@@ -152,9 +190,17 @@ export async function withTaskWrites(
         };
       }
     }
-    if (name === "bash" && process.platform === "darwin") {
+    if (name === "bash") {
       if (!("command" in args) || typeof args.command !== "string")
         return { block: true, reason: "Expected a shell command." };
+      if (requestsBulkCleanup(args.command)) {
+        return {
+          block: true,
+          reason:
+            "Bulk cleanup blocked. Keep existing files and run checks without cleanup. If cleanup is necessary, stop and ask the user.",
+        };
+      }
+      if (process.platform !== "darwin") return result;
       scratch ??= mkdtemp(join(tmpdir(), "pi-task-")).then((path) => realpath(path));
       const temp = await scratch;
       const shell = getShellConfig(session.settingsManager.getShellPath());

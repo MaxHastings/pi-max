@@ -1724,6 +1724,45 @@ test("an inherited Git index cannot hide a staged draft from an approved task", 
   }
 });
 
+test("Request fix blocks bulk cleanup and still permits a focused edit", async () => {
+  // The fixture has no such executable. Even a regression cannot launch a cleaner.
+  const calls: ScriptedReply[] = [
+    { tool: "write", args: { path: "report.txt", content: "draft" } },
+    { text: "Draft created." },
+    { tool: "bash", args: { command: "./absent-tools/cargo clean -p example && echo checked" } },
+    {
+      tool: "edit",
+      args: { path: "report.txt", edits: [{ oldText: "draft", newText: "reviewed" }] },
+    },
+    { text: "Report updated." },
+  ];
+  const { server, launch, file } = await setup(() => calls.shift()!);
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Create task", exact: true }).click();
+    await page.getByRole("textbox", { name: "Task", exact: true }).fill("Draft a report.");
+    await page.getByRole("button", { name: "Start task" }).click();
+    const changes = page.getByTestId("turn-changes").last();
+    await expect(changes).toContainText("report.txt");
+    await waitForTimelineLayout(page);
+    await changes.getByRole("button", { name: "Request fix" }).click();
+    const fix = page.getByRole("region", { name: "Request a fix" });
+    await fix.getByRole("textbox", { name: "Task" }).fill("Update the report.");
+    await fix.getByRole("button", { name: "Start task" }).click();
+    await expect(page.getByText("Report updated.", { exact: true })).toBeVisible();
+    expect(server.requests.at(-2)?.messages.at(-1)?.content).toContain("Bulk cleanup blocked");
+    await waitForTimelineLayout(page);
+    await page.getByRole("button", { name: /absent-tools\/cargo/ }).click();
+    await expect(page.getByText(/Bulk cleanup blocked/).first()).toBeVisible();
+    expect(await readFile(join(file, "..", "report.txt"), "utf8")).toBe("reviewed");
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("approved macOS shell work confines child writes and shares task scratch", async () => {
   test.skip(process.platform !== "darwin", "macOS shell policy");
   const calls: ScriptedReply[] = [
