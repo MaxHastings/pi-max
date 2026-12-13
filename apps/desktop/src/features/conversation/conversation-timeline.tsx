@@ -46,7 +46,7 @@ interface ConversationTimelineProps {
   /** A run with nothing in the transcript yet still shows its Working line, not the empty state. */
   readonly running: boolean;
   readonly proposal?: ContextType<typeof ProposalContext>;
-  readonly onRetryTask?: (text: string) => void;
+  readonly onRetryTask?: (text: string, files?: readonly string[]) => void;
   readonly onSuggest?: (source: ProjectSuggestionSource) => void;
   readonly isTranscriptLoading: boolean;
   readonly transcriptFailed?: { readonly retrying: boolean } | null;
@@ -312,7 +312,7 @@ interface MeasuredTimelineItemProps {
   readonly workspacePath?: string;
   readonly annotationMarkers: readonly AnnotationMarker[];
   readonly onOpenAnnotation: OpenAnnotation;
-  readonly onRetryTask?: (text: string) => void;
+  readonly onRetryTask?: (text: string, files?: readonly string[]) => void;
 }
 
 function MeasuredTimelineItemBase({
@@ -440,8 +440,7 @@ function isSameDisplayItem(a: DisplayTimelineItem, b: DisplayTimelineItem): bool
     return a.label === b.label;
   }
   if (a.kind === "turn-changes" && b.kind === "turn-changes") {
-    // A card's id is its checkpoint, and a captured turn's files never change.
-    return true;
+    return a.task === b.task && a.grantedFiles === b.grantedFiles;
   }
   if ((a.kind === "card" || a.kind === "custom") && a.kind === b.kind) {
     return sameRowContent(a, b);

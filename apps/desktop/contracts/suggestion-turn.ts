@@ -12,7 +12,16 @@ export type SuggestionAction =
       readonly action: "discover";
       readonly source: ProjectSuggestionSource & { readonly intent: DiscoveryIntent };
     }
-  | { readonly action: "create-task"; readonly text: string; readonly source: ProjectTaskSource }
+  | {
+      readonly action: "create-task";
+      readonly text: string;
+      readonly source: ProjectTaskSource;
+      /**
+       * Project-relative files the task may read and edit in place. Absent keeps the task
+       * ordinary across the whole workspace.
+       */
+      readonly files?: readonly string[];
+    }
   | { readonly action: "another"; readonly messageId: string };
 
 export const SUGGESTION_MESSAGE_TAGS = {

@@ -1797,3 +1797,73 @@ test("approved macOS shell work confines child writes and shares task scratch", 
     await server.close();
   }
 });
+
+test("selected file access stays on the approved edit through Request fix and Retry", async () => {
+  const grants: string[][] = [];
+  let edit = 0;
+  const { server, launch, file } = await setup((request) => {
+    if (!requestText(request).includes("Approved task"))
+      return { text: "Task: Change the feature." };
+    grants.push([...request.toolNames].sort());
+    if (request.messages.at(-1)?.role === "tool") return { text: "Edited " + edit };
+    edit++;
+    return {
+      tool: "edit",
+      args: {
+        path: "feature.ts",
+        edits: [{ oldText: edit === 1 ? "true" : String(edit - 1), newText: String(edit) }],
+      },
+    };
+  });
+  await writeFile(join(dirname(file), "unchanged.ts"), "// unrelated draft");
+  const grant = "feature.ts\nunchanged.ts";
+  let app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Maintain", exact: true }).click();
+    await page
+      .getByRole("region", { name: "Suggested task" })
+      .getByRole("button", { name: "Edit", exact: true })
+      .click();
+    const task = page.getByRole("textbox", { name: "Task", exact: true });
+    const start = page.locator(".task-draft").getByRole("button", { name: "Start task" });
+    const files = page.getByRole("textbox", {
+      name: "Files Pi may read and edit",
+      exact: true,
+    });
+    await files.fill(grant);
+    await start.click();
+    await expect(page.getByText("Edited 1", { exact: true })).toBeVisible();
+    await page
+      .getByTestId("turn-changes")
+      .last()
+      .getByRole("button", { name: "Request fix" })
+      .click();
+    await expect(files).toHaveValue(grant);
+    await task.fill("Make another edit.");
+    await start.click();
+    await expect(page.getByText("Edited 2", { exact: true })).toBeVisible();
+    await page.getByTestId("retry-task").last().click();
+    await expect(files).toHaveValue(grant);
+    await start.click();
+    await expect(page.getByText("Edited 3", { exact: true })).toBeVisible();
+    await app.close();
+    app = await launch();
+    const reopened = await app.firstWindow();
+    await reopened.getByTestId("retry-task").first().click();
+    await expect(reopened.getByLabel("Files Pi may read and edit")).toHaveValue(grant);
+    await reopened.getByRole("button", { name: "Cancel", exact: true }).click();
+    await reopened
+      .getByTestId("turn-changes")
+      .first()
+      .getByRole("button", { name: "Request fix" })
+      .click();
+    await expect(reopened.getByLabel("Files Pi may read and edit")).toHaveValue(grant);
+    expect(grants).toEqual(Array.from({ length: 6 }, () => ["edit", "read"]));
+    expect(await readFile(file, "utf8")).toBe("export const feature = 3;\n");
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});

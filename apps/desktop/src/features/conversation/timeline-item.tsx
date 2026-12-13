@@ -108,7 +108,7 @@ export function TimelineItem({
   readonly annotationMarkers?: readonly AnnotationMarker[];
   readonly onOpenAnnotation?: OpenAnnotation;
   /** Recovers an approved task's wording into the review editor. Absent while it would do nothing. */
-  readonly onRetryTask?: (text: string) => void;
+  readonly onRetryTask?: (text: string, files?: readonly string[]) => void;
 }) {
   switch (item.kind) {
     case "turn-marker":
@@ -116,7 +116,14 @@ export function TimelineItem({
     case "working":
       return <TimelineWorkingItem item={item} />;
     case "turn-changes":
-      return <TurnChangesCard turn={item.turn} task={item.task} onOpen={onOpenTurnChange} />;
+      return (
+        <TurnChangesCard
+          turn={item.turn}
+          task={item.task}
+          grantedFiles={item.grantedFiles}
+          onOpen={onOpenTurnChange}
+        />
+      );
     case "message":
       return (
         <TimelineMessage
@@ -187,7 +194,7 @@ function TimelineMessage({
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
   readonly annotationMarkers?: readonly AnnotationMarker[];
   readonly onOpenAnnotation?: OpenAnnotation;
-  readonly onRetryTask?: (text: string) => void;
+  readonly onRetryTask?: (text: string, files?: readonly string[]) => void;
 }) {
   const articleRef = useRef<HTMLElement | null>(null);
   const proposal = useContext(ProposalContext);
@@ -273,7 +280,9 @@ function TimelineMessage({
           </div>
           {copyText.trim() || retry ? (
             <div className="timeline-item__actions">
-              {retry ? <RetryTaskButton text={retry} onRetry={onRetryTask} /> : null}
+              {retry ? (
+                <RetryTaskButton text={retry} files={item.grantedFiles} onRetry={onRetryTask} />
+              ) : null}
               {copyText.trim() ? <MessageCopyButton text={copyText} /> : null}
             </div>
           ) : null}
@@ -321,6 +330,10 @@ function TimelineMessage({
         <section className="task-proposal" aria-label="Suggested task">
           <strong>Suggested task</strong>
           <div className="task-proposal__text">{task.text}</div>
+          <p className="task-draft__body">
+            Start allows workspace tools, including shell if enabled. Choose Edit to limit access to
+            selected files.
+          </p>
           <div className="task-proposal__actions">
             <button type="button" className="button button--primary" onClick={task.start}>
               Start task
@@ -365,10 +378,12 @@ function TimelineMessage({
 
 function RetryTaskButton({
   text,
+  files,
   onRetry,
 }: {
   readonly text: string;
-  readonly onRetry?: (text: string) => void;
+  readonly files?: readonly string[];
+  readonly onRetry?: (text: string, files?: readonly string[]) => void;
 }) {
   return (
     <button
@@ -378,7 +393,7 @@ function RetryTaskButton({
       title={onRetry ? "Retry this task" : "Retry needs an idle thread and no task open for review"}
       data-testid="retry-task"
       disabled={!onRetry}
-      onClick={() => onRetry?.(text)}
+      onClick={() => onRetry?.(text, files)}
     >
       <RefreshIcon />
       <span className="timeline-item__action-label">Retry task</span>

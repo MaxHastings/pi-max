@@ -7,6 +7,7 @@ import {
 import type { PiDesktopApi } from "../../../contracts/ipc";
 
 import { CheckIcon, SparkIcon } from "../../ui/icons";
+import { taskFileEntries, taskFileScopeLabel } from "./task-file-scope";
 
 export function TaskDraft({
   api,
@@ -14,22 +15,32 @@ export function TaskDraft({
   initialText = "",
   saved,
   keepPriorContext = false,
+  fileScope = false,
+  approvedFiles,
   onStart,
   onClose,
 }: {
   readonly api: PiDesktopApi;
   readonly initialText?: string;
-  readonly saved?: { current: string | undefined };
+  readonly saved?: { current: string | undefined; scope?: string };
   readonly keepPriorContext?: boolean;
+  /** Offers named files, which narrow the task to read and edit only those files. */
+  readonly fileScope?: boolean;
+  readonly approvedFiles?: readonly string[];
   readonly target: PrepareTaskDraftInput;
-  readonly onStart: (text: string) => Promise<void>;
+  readonly onStart: (text: string, files?: readonly string[]) => Promise<void>;
   readonly onClose: () => void;
 }) {
   const quote = target.source?.quote;
   const fixing = quote?.kind === "fix";
   const title = useId();
+  const scopeId = useId();
   const [resume] = useState(() => saved?.current);
   const input = useRef<HTMLTextAreaElement>(null);
+  const [scopeInput, setScopeInput] = useState(
+    () => approvedFiles?.join("\n") ?? saved?.scope ?? "",
+  );
+  const scope = fileScope ? taskFileEntries(scopeInput) : [];
   const seed = quote?.kind === "selection" ? quote.text : initialText;
   const reviewing = Boolean(initialText);
   const oversized = initialText.length > MAX_TASK_DRAFT_LENGTH;
@@ -121,6 +132,7 @@ export function TaskDraft({
     !refining &&
     !!draft.trim() &&
     !tooLong &&
+    (!fileScope || (approvedFiles === undefined && !scopeInput) || scope.length > 0) &&
     busy !== "start" &&
     !loading &&
     !referenceError;
@@ -130,11 +142,14 @@ export function TaskDraft({
     revision.current++;
     setBusy("start");
     setError("");
-    onStart(instruction + draft.trim()).then(onClose, (failure: unknown) => {
-      setError(describeError(failure));
-      setBusy(undefined);
-      input.current?.focus();
-    });
+    onStart(instruction + draft.trim(), scope.length ? scope : undefined).then(
+      onClose,
+      (failure: unknown) => {
+        setError(describeError(failure));
+        setBusy(undefined);
+        input.current?.focus();
+      },
+    );
   }
 
   return (
@@ -223,6 +238,31 @@ export function TaskDraft({
           </summary>
           <pre>{reference}</pre>
         </details>
+      )}
+      {fileScope && (
+        <div className="task-draft__scope">
+          <label className="task-draft__scope-label" htmlFor={scopeId}>
+            Files Pi may read and edit
+          </label>
+          <textarea
+            id={scopeId}
+            className="task-draft__editor task-draft__scope-input"
+            placeholder="One project-relative path per line"
+            value={scopeInput}
+            disabled={busy === "start"}
+            readOnly={approvedFiles !== undefined}
+            onChange={(event) => {
+              if (saved) saved.scope = event.currentTarget.value;
+              setScopeInput(event.currentTarget.value);
+              setError("");
+            }}
+          />
+          <p className="task-draft__body" aria-live="polite" data-testid="task-file-scope">
+            {scope.length === 0 && (approvedFiles || scopeInput)
+              ? "Enter an existing project file to start."
+              : taskFileScopeLabel(scope)}
+          </p>
+        </div>
       )}
       {tooLong && <p role="alert">Shorten this task to {limit} characters before starting.</p>}
       {(referenceError || error) && (

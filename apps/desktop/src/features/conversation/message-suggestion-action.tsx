@@ -18,12 +18,12 @@ import {
 import { SparkIcon } from "../../ui/icons";
 
 export const MessageSuggestionActionContext = createContext<
-  ((source: ProjectSuggestionSource) => void) | undefined
+  ((source: ProjectSuggestionSource, grantedFiles?: readonly string[]) => void) | undefined
 >(undefined);
 
 export function messageSuggestionComponents(
   messageId: string,
-  open: (source: ProjectSuggestionSource) => void,
+  open: (source: ProjectSuggestionSource, grantedFiles?: readonly string[]) => void,
   offset: number,
   text: string,
 ): Components {

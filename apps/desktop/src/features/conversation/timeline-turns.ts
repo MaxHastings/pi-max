@@ -134,8 +134,14 @@ export function buildDisplayTimelineItems(
         item.kind === "tool" && count ? { ...item, label: `${count}× · ${item.label}` } : item,
       );
     }
-    for (const { turn, task } of cardsAfter.get(index) ?? []) {
-      result.push({ kind: "turn-changes", task, id: `turn-changes:${turn.checkpointId}`, turn });
+    for (const { turn, task, grantedFiles } of cardsAfter.get(index) ?? []) {
+      result.push({
+        kind: "turn-changes",
+        task,
+        ...(grantedFiles ? { grantedFiles } : {}),
+        id: `turn-changes:${turn.checkpointId}`,
+        turn,
+      });
     }
   }
   if (options.lastTurnRunning) {
@@ -152,22 +158,26 @@ function turnChangeCardPositions(
   transcript: readonly TimelineTranscriptItem[],
   turnChanges: readonly TurnChangeSummary[],
 ) {
-  const positions = new Map<number, { turn: TurnChangeSummary; task?: string }[]>();
+  const positions = new Map<
+    number,
+    { turn: TurnChangeSummary; task?: string; grantedFiles?: readonly string[] }[]
+  >();
   if (turnChanges.length === 0) return positions;
   const turnByEntry = new Map<string, TurnChangeSummary>();
   for (const turn of turnChanges)
     for (const entryId of turn.entryIds) turnByEntry.set(entryId, turn);
   const lastIndex = new Map<TurnChangeSummary, number>();
-  const tasks = new Map<TurnChangeSummary, string>();
+  const tasks = new Map<TurnChangeSummary, { task: string; grantedFiles?: readonly string[] }>();
   // In a live transcript the user row has a local id until reload. Its assistant
   // reply already carries the persisted checkpoint id. A steer can start a separate
   // capture, but still belongs to the same task. Follow-ups start their own scope.
-  let activeTask: string | undefined;
+  let activeTask: { task: string; grantedFiles?: readonly string[] } | undefined;
   transcript.forEach((item, index) => {
     if (item.kind === "summary" && item.freshContext) activeTask = undefined;
     if (item.kind !== "message") return;
     if (item.role === "user" && !item.steering) {
-      activeTask = item.messageTag === CREATED_TASK_TAG ? approvedTaskText(item.text) : undefined;
+      const task = item.messageTag === CREATED_TASK_TAG ? approvedTaskText(item.text) : undefined;
+      activeTask = task ? { task, grantedFiles: item.grantedFiles } : undefined;
     }
     const turn = turnByEntry.get(item.sourceMessageId ?? item.id);
     if (!turn) return;
@@ -183,7 +193,7 @@ function turnChangeCardPositions(
     while (index + 1 < transcript.length && !startsAnotherTurn(transcript[index + 1], turn)) {
       index += 1;
     }
-    positions.set(index, [...(positions.get(index) ?? []), { turn, task: tasks.get(turn) }]);
+    positions.set(index, [...(positions.get(index) ?? []), { turn, ...tasks.get(turn) }]);
   }
   return positions;
 

@@ -1144,17 +1144,27 @@ export class DesktopAppStore {
       const settings = this.state.suggestionPrompts;
       if (request.action === "create-task") {
         const reference = await this.resolveSuggestionReference(target, request.source, "task");
+        const files = request.files;
         const nameTask =
           (thread.title === "Build" || thread.title === "Maintain") &&
           isUntitledDiscovery(thread.title, await transcript());
         await this.conversationOwner.sendMessageToSession(
           target,
-          approvedTask(settings.start, request.text),
+          approvedTask(
+            files
+              ? settings.start +
+                  "\n\nOnly read and edit these project-relative files. No shell or other tools.\n" +
+                  JSON.stringify(files)
+              : settings.start,
+            request.text,
+          ),
           [],
           {
             preserveComposer: true,
             messageTag: CREATED_TASK_TAG,
             freshContext: !settings.keepPriorContext,
+            // Named files always mean the file-scoped mode, never a wider workspace.
+            ...(files ? { files } : {}),
             ...(reference
               ? { taskReference: wrapTaskReference(describeTaskReference(reference)) }
               : {}),

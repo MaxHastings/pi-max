@@ -356,8 +356,12 @@ export const USER_MESSAGE_TAG_ENTRY = "pi-gui.user-message-tag";
 export function readUserMessageTag(entry: SessionEntry | undefined) {
   if (entry?.type !== "custom" || entry.customType !== USER_MESSAGE_TAG_ENTRY) return;
   if (!isRecord(entry.data)) return;
-  const { messageTag, normalTools } = entry.data;
+  const { messageTag, normalTools, grantedFiles } = entry.data;
   return {
+    grantedFiles:
+      Array.isArray(grantedFiles) && grantedFiles.every((file) => typeof file === "string")
+        ? grantedFiles
+        : undefined,
     messageTag: typeof messageTag === "string" ? messageTag : undefined,
     normalTools:
       Array.isArray(normalTools) && normalTools.every((tool) => typeof tool === "string")
@@ -466,7 +470,12 @@ function transcriptFromSources(
         role,
         text,
         ...(role === "user" && typeof message.messageTag === "string"
-          ? { messageTag: message.messageTag }
+          ? {
+              messageTag: message.messageTag,
+              ...(Array.isArray(message.grantedFiles)
+                ? { grantedFiles: message.grantedFiles }
+                : {}),
+            }
           : {}),
         ...(attachments.length > 0 ? { attachments } : {}),
         ...(role === "assistant" &&
@@ -567,10 +576,15 @@ function displaySourcesFromSession(
         entry.type === "message" && entry.message.role === "user" && entry.parentId
           ? sessionManager.getEntry(entry.parentId)
           : undefined;
-      const messageTag = readUserMessageTag(parent)?.messageTag;
+      const tag = readUserMessageTag(parent);
       return sessionEntryToContextMessages(entry).map((message) => ({
         kind: "message",
-        message: { ...message, id: entry.id, messageTag },
+        message: {
+          ...message,
+          id: entry.id,
+          messageTag: tag?.messageTag,
+          grantedFiles: tag?.grantedFiles,
+        },
       }));
     });
   }

@@ -86,6 +86,8 @@ export interface TimelineTurnChanges {
   readonly id: string;
   readonly turn: TurnChangeSummary;
   readonly task?: string;
+  /** The files that task's approval granted, so a fix draft can show and reuse the same access. */
+  readonly grantedFiles?: readonly string[];
 }
 
 /**

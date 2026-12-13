@@ -91,6 +91,7 @@ export function appendUserMessage(
   attachments: NonNullable<Extract<TranscriptMessage, { kind: "message" }>["attachments"]> = [],
   messageTag?: string,
   freshContextId?: string,
+  grantedFiles?: readonly string[],
 ): string {
   const key = sessionKey(sessionRef);
   const transcript = [...(transcriptCache.get(key) ?? [])];
@@ -99,7 +100,9 @@ export function appendUserMessage(
       ? makeTranscriptMessageWithAttachments("user", text, attachments)
       : makeTranscriptMessage("user", text);
   if (freshContextId) transcript.push(freshContextDivider(freshContextId, message.createdAt));
-  transcript.push(messageTag ? { ...message, messageTag } : message);
+  transcript.push(
+    messageTag ? { ...message, messageTag, ...(grantedFiles ? { grantedFiles } : {}) } : message,
+  );
   transcriptCache.set(key, transcript);
   return message.id;
 }

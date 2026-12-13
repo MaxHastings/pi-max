@@ -1303,6 +1303,7 @@ export class SessionSupervisor {
                           session.sessionManager.appendCustomEntry(USER_MESSAGE_TAG_ENTRY, {
                             messageTag,
                             normalTools,
+                            ...(input.toolMode === "files" ? { grantedFiles: input.files } : {}),
                           });
                         });
                       },

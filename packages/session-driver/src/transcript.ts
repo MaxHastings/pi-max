@@ -33,6 +33,8 @@ export interface SessionTranscriptMessage {
   readonly steering?: true;
   /** App metadata for a programmatic user message, kept outside its content. */
   readonly messageTag?: string;
+  /** Project-relative file grant of this approved user message, independent of its wording. */
+  readonly grantedFiles?: readonly string[];
   /** This assistant message ended before a final answer. */
   readonly incomplete?: true;
 }

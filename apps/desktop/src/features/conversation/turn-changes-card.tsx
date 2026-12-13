@@ -11,10 +11,13 @@ export type OpenTurnChange = (turn: TurnChangeSummary, path: string | null) => v
 export function TurnChangesCard({
   turn,
   task,
+  grantedFiles,
   onOpen,
 }: {
   readonly turn: TurnChangeSummary;
   readonly task?: string;
+  /** The files this task's own approval granted, so the fix draft shows the same access. */
+  readonly grantedFiles?: readonly string[];
   readonly onOpen?: OpenTurnChange;
 }) {
   const open = useContext(MessageSuggestionActionContext);
@@ -80,11 +83,14 @@ export function TurnChangesCard({
             type="button"
             className="turn-changes__review"
             onClick={() =>
-              open({
-                kind: "project",
-                intent: "create-task",
-                quote: { kind: "fix", text: changeReference(turn, task) },
-              })
+              open(
+                {
+                  kind: "project",
+                  intent: "create-task",
+                  quote: { kind: "fix", text: changeReference(turn, task) },
+                },
+                grantedFiles,
+              )
             }
           >
             Request fix

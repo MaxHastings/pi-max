@@ -17,7 +17,8 @@ import { TaskDraft } from "./task-draft";
 interface Draft {
   readonly target: PrepareTaskDraftInput;
   readonly initialText?: string;
-  readonly saved: { current: string | undefined };
+  readonly saved: { current: string | undefined; scope?: string };
+  readonly approvedFiles?: readonly string[];
 }
 
 export function useSuggestionActions(
@@ -44,7 +45,12 @@ export function useSuggestionActions(
   const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(() => new Map());
   const draft = key ? drafts.get(key) : undefined;
   const begin = useCallback(
-    (source: PrepareTaskDraftInput["source"], initialText?: string, text?: string) => {
+    (
+      source: PrepareTaskDraftInput["source"],
+      initialText?: string,
+      text?: string,
+      approvedFiles?: readonly string[],
+    ) => {
       if (!key || !target || !active || running || pending.current.has(key)) return;
       setDrafts((current) =>
         current.has(key)
@@ -53,6 +59,7 @@ export function useSuggestionActions(
               target: { ...target, source },
               initialText,
               saved: { current: text },
+              approvedFiles,
             }),
       );
     },
@@ -113,10 +120,11 @@ export function useSuggestionActions(
     [send, key],
   );
   const open = useCallback(
-    (source: ProjectSuggestionSource) => {
+    (source: ProjectSuggestionSource, approvedFiles?: readonly string[]) => {
       if (draft) return;
       const { intent, location, passage, quote } = source;
-      if (intent === "create-task") begin({ location, passage, quote });
+      if (intent === "create-task")
+        begin({ location, passage, quote }, undefined, undefined, approvedFiles);
       else act({ action: "discover", source: { ...source, intent } });
     },
     [act, begin, draft],
@@ -133,7 +141,8 @@ export function useSuggestionActions(
    * older task, and it stays absent whenever opening it would do nothing.
    */
   const retryTask = useCallback(
-    (initialText: string) => begin(undefined, initialText, initialText),
+    (initialText: string, approvedFiles?: readonly string[]) =>
+      begin(undefined, initialText, initialText, approvedFiles),
     [begin],
   );
   const canRetry = active && !session?.archivedAt && !running && !waiting && !draft;
@@ -167,9 +176,16 @@ export function useSuggestionActions(
           initialText={draft.initialText}
           saved={draft.saved}
           keepPriorContext={keepPriorContext}
+          fileScope
+          approvedFiles={draft.approvedFiles}
           onClose={close}
-          onStart={(text) =>
-            send({ action: "create-task", source: draft.target.source ?? {}, text })
+          onStart={(text, files) =>
+            send({
+              action: "create-task",
+              source: draft.target.source ?? {},
+              text,
+              ...(files ? { files } : {}),
+            })
           }
         />
       ) : null,

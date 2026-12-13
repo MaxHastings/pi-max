@@ -1343,6 +1343,21 @@
   width: 100%;
 }
 
+.task-draft__scope {
+  display: grid;
+  gap: 6px;
+}
+
+.task-draft__scope-label {
+  font-size: 13px;
+  color: var(--muted-strong);
+}
+
+.task-draft__scope-input {
+  min-height: 44px;
+  max-height: 14vh;
+}
+
 .task-draft__refine {
   margin-inline-end: auto;
 }

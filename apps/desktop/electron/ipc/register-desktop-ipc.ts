@@ -1422,6 +1422,23 @@ function expectTaskSource(raw: unknown): ProjectTaskSource {
   };
 }
 
+const MAX_TASK_FILES = 32;
+
+/** The typed file list: bounded, named project-relative paths, never an empty entry. */
+function expectTaskFiles(value: unknown): readonly string[] | undefined {
+  if (value === undefined) return undefined;
+  const files = expectStringArray(value, "files");
+  if (!files.length || files.length > MAX_TASK_FILES)
+    throw new Error("Select between 1 and 32 files.");
+  return files.map((file) => {
+    const path = expectNonEmptyString(file, "files");
+    if (path.length > 4096 || path.includes("\0") || path.split("/").includes("..")) {
+      throw new Error("Invalid task file.");
+    }
+    return path;
+  });
+}
+
 function expectMessageSuggestionSource(raw: unknown): MessageSuggestionSource {
   const input = expectRecord(raw, "message suggestion source");
   const messageId = expectNonEmptyString(input.messageId, "messageId");
@@ -1502,10 +1519,12 @@ function expectSuggestionAction(raw: unknown): SuggestionAction {
     return { action: "discover", source: expectSuggestionSource(input.source) };
   }
   if (input.action === "create-task") {
+    const files = expectTaskFiles(input.files);
     return {
       action: "create-task",
       source: expectTaskSource(input.source),
       text: expectTaskDraftText(input.text),
+      ...(files ? { files } : {}),
     };
   }
   const messageId = expectNonEmptyString(input.messageId, "messageId");

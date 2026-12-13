@@ -191,7 +191,9 @@ export interface ConversationOwner {
     options?: {
       readonly rollbackOptimisticMessageOnError?: boolean;
       readonly preserveComposer?: boolean;
-      readonly toolMode?: "read-only" | "none";
+      readonly toolMode?: "read-only" | "none" | "files";
+      /** Selected files for a "files" task; only those may be read and edited in place. */
+      readonly files?: readonly string[];
       readonly messageTag?: string;
       readonly freshContext?: boolean;
       readonly taskReference?: string;
@@ -811,13 +813,18 @@ async function sendMessageToSession(
   options: {
     readonly rollbackOptimisticMessageOnError?: boolean;
     readonly preserveComposer?: boolean;
-    readonly toolMode?: "read-only" | "none";
+    readonly toolMode?: "read-only" | "none" | "files";
+    readonly files?: readonly string[];
     readonly messageTag?: string;
     readonly freshContext?: boolean;
     readonly taskReference?: string;
   } = {},
 ): Promise<void> {
   const key = sessionKey(sessionRef);
+  // A file selection always means the file-scoped mode: never widen it to the whole workspace.
+  const scopedToolMode = options.files === undefined ? options.toolMode : "files";
+  const toolMode =
+    options.messageTag === CREATED_TASK_TAG ? (scopedToolMode ?? "workspace") : scopedToolMode;
   const rollbackOptimisticMessageOnError = options.rollbackOptimisticMessageOnError ?? true;
   if (!store.conversationState.loadedTranscriptKeys.has(key)) {
     await store.ensureSessionReady(sessionRef);
@@ -834,6 +841,7 @@ async function sendMessageToSession(
     toTranscriptAttachments(attachments),
     options.messageTag,
     freshContextId,
+    options.files,
   );
   store.publishSelectedTranscriptFor(sessionRef);
   clearActiveAssistantMessage(store.conversationState.activeAssistantMessageBySession, sessionRef);
@@ -848,7 +856,8 @@ async function sendMessageToSession(
       sessionRef,
       { text, attachments: toSessionAttachments(attachments) },
       {
-        toolMode: options.messageTag === CREATED_TASK_TAG ? "workspace" : options.toolMode,
+        toolMode,
+        files: options.files,
         messageTag: options.messageTag,
         freshContextId,
         taskReference: options.taskReference,
