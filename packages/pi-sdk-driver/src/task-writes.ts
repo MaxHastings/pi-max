@@ -83,19 +83,25 @@ async function localChanges(root: string): Promise<Set<string>> {
   return paths;
 }
 
-function shellPolicy(changes: Set<string> | undefined): string[] {
+export function shellPolicy(changes: Set<string> | undefined): string[] {
   // Bound both the command line and the compiled sandbox. If the inventory
   // failed or is too large, keep shell reads and scratch writes available.
   const paths = changes && changes.size <= 256 ? [...changes] : undefined;
   const writable = paths && Buffer.byteLength(paths.join("\0")) <= 32768 ? paths : undefined;
   const params = writable?.flatMap((path, i) => ["-D", "FILE" + i + "=" + path]) ?? [];
   const rules = writable?.map((_, i) => `(subpath (param "FILE${i}"))`).join(" ") ?? "";
+  // Task scripts can supervise their own children. Signals stay inside the
+  // task's own process (self and children) so unrelated processes are protected
+  // at the OS level. Both spellings are the ones Apple's system profiles use.
   const profile = `(version 1)
 (allow default)
 (deny file-write*)
 (allow file-write* (subpath (param "TEMP")) (literal "/dev/null"))
 ${writable ? '(allow file-write* (subpath (param "ROOT")))' : ""}
-(deny file-write* (regex #"/[.]git(/|$)") ${rules})`;
+(deny file-write* (regex #"/[.]git(/|$)") ${rules})
+(deny signal)
+(allow signal (target self))
+(allow signal (target children))`;
   return [...params, "-p", profile];
 }
 
