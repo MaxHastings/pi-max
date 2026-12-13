@@ -742,6 +742,28 @@
   border-color: var(--accent);
 }
 
+.file-explorer__match-count {
+  padding: 4px 8px 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.file-workbench__show-more {
+  display: block;
+  margin: 4px auto 0;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.file-workbench__show-more:hover {
+  color: var(--ink);
+  border-color: var(--accent);
+}
+
 .file-workbench__header {
   gap: 8px;
 }

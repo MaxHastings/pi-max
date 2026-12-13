@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type KeyboardEvent,
   type MouseEvent,
   type Ref,
 } from "react";
@@ -19,6 +20,8 @@ import { WORKFLOW_ACTIONS, type WorkflowIntent } from "../../../contracts/code-s
 import { ancestorDirectoryPaths } from "./file-workbench-state";
 import { useFileLineCounts } from "./use-file-line-counts";
 import { buildFileTree, filterWorkspaceFiles, type FileTreeNode } from "./file-tree";
+
+const INITIAL_MATCH_LIMIT = 100;
 
 export interface FileExplorerHandle {
   revealDirectory(path: string): void;
@@ -48,6 +51,7 @@ export function FileExplorer({
   onSuggest,
 }: FileExplorerProps) {
   const [filter, setFilter] = useState("");
+  const [matchLimit, setMatchLimit] = useState(INITIAL_MATCH_LIMIT);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [directoryToReveal, setDirectoryToReveal] = useState<string | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
@@ -74,7 +78,25 @@ export function FileExplorer({
     () => (files ? filterWorkspaceFiles(files, filter) : []),
     [files, filter],
   );
-  const tree = useMemo(() => buildFileTree(visibleFiles), [visibleFiles]);
+
+  const renderedFiles = useMemo(
+    () =>
+      filterActive && visibleFiles.length > matchLimit
+        ? visibleFiles.slice(0, matchLimit)
+        : visibleFiles,
+    [visibleFiles, filterActive, matchLimit],
+  );
+  const tree = useMemo(() => buildFileTree(renderedFiles), [renderedFiles]);
+
+  function handleFilterKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
+    if (event.key !== "Enter" || event.nativeEvent.isComposing || event.repeat) return;
+    if (error || loading || !filterActive || visibleFiles.length !== 1) return;
+    const [path] = visibleFiles;
+    if (!path) return;
+    event.preventDefault();
+    onSelect(path);
+  }
+
   const lineCounts = useFileLineCounts(treeRef, files, tree, expanded, loadLineCounts);
 
   useEffect(() => {
@@ -135,7 +157,11 @@ export function FileExplorer({
           aria-label="Filter files"
           className="file-explorer__filter"
           data-testid="file-workbench-filter"
-          onChange={(event) => setFilter(event.target.value)}
+          onChange={(event) => {
+            setFilter(event.target.value);
+            setMatchLimit(INITIAL_MATCH_LIMIT);
+          }}
+          onKeyDown={handleFilterKeyDown}
           placeholder="Filter files…"
           type="search"
           value={filter}
@@ -150,6 +176,15 @@ export function FileExplorer({
           <RefreshIcon />
         </button>
       </div>
+      {filterActive && files && !error && (
+        <div
+          className="file-explorer__match-count"
+          data-testid="file-workbench-match-count"
+          role="status"
+        >
+          {visibleFiles.length.toLocaleString()} {visibleFiles.length === 1 ? "match" : "matches"}
+        </div>
+      )}
       {emptyCopy ? (
         <div className="diff-panel__empty">{emptyCopy}</div>
       ) : (
@@ -177,6 +212,16 @@ export function FileExplorer({
               }}
             />
           ))}
+          {visibleFiles.length > renderedFiles.length && (
+            <button
+              className="file-workbench__show-more"
+              data-testid="file-workbench-show-more"
+              onClick={() => setMatchLimit((current) => current * 2)}
+              type="button"
+            >
+              Show more ({(visibleFiles.length - renderedFiles.length).toLocaleString()} left)
+            </button>
+          )}
         </div>
       )}
       <div className="workflow-action-menu" popover="auto" ref={menuRef}>

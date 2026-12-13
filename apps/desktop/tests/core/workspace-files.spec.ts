@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { DEFAULT_SUGGESTION_PROMPTS } from "../../contracts/suggestion-prompts";
 import {
   createNamedThread,
   launchDesktop,
@@ -327,7 +328,7 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
       await choose(action);
       const prompt = window.locator(".timeline-item--user").last();
       await expect(prompt).toContainText(
-        action === "Build" ? "one useful capability to add" : "source of friction",
+        DEFAULT_SUGGESTION_PROMPTS[action === "Build" ? "next-step" : "maintain"],
       );
       await expect(prompt).toContainText(`Code excerpt in ${relativePath}:1`);
       await expect(window.getByRole("button", { name: "Try this", exact: true })).toBeVisible();
@@ -486,5 +487,62 @@ test("keeps the active file tab visible when the tab strip overflows", async ({}
     await expect(firstFile).toHaveAttribute("aria-description", "3 lines");
   } finally {
     await harness.close();
+  }
+});
+
+test("Files searches beyond the first page and clears back to the full explorer", async () => {
+  const workspace = await makeWorkspace("search-files");
+  await mkdir(join(workspace, "src"));
+  await mkdir(join(workspace, "tools"));
+  await Promise.all(
+    Array.from({ length: 201 }, (_, index) =>
+      writeFile(join(workspace, "src", "item-" + index + ".ts"), ""),
+    ),
+  );
+  await writeFile(join(workspace, "tools", "item-final.ts"), "export const final = true;");
+  const app = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [workspace],
+    testMode: "background",
+  });
+  try {
+    const window = await app.firstWindow();
+    await createNamedThread(window, "Find a file");
+    await selectSidePanel(window, "Files");
+    const input = window.getByTestId("file-workbench-filter");
+    const tree = window.getByTestId("file-workbench-tree");
+    const tools = tree.locator('[data-directory-path="tools"]');
+    const count = window.getByTestId("file-workbench-match-count");
+    const more = window.getByRole("button", { name: /^Show more \(/ });
+    const rows = tree.locator("[data-file-path]");
+    const tab = window.getByTestId("file-workbench-tab");
+    await expect(tools).toBeVisible();
+    await input.fill("item");
+    await expect(count).toHaveText("202 matches");
+    await expect(rows).toHaveCount(100);
+    await input.press("Enter");
+    await expect(tab).toHaveCount(0);
+    await more.click();
+    await expect(rows).toHaveCount(200);
+    await expect(count).toHaveText("202 matches");
+    await input.fill("src item");
+    await expect(rows).toHaveCount(100);
+    await input.fill("missing");
+    await expect(count).toHaveText("0 matches");
+    await input.press("Enter");
+    await expect(tab).toHaveCount(0);
+    await input.fill("   ");
+    await expect(tools).toBeVisible();
+    await expect(more).toHaveCount(0);
+    await expect(count).toHaveCount(0);
+    await input.fill("final tools");
+    await expect(count).toHaveText("1 match");
+    await input.fill("tools/item-final.ts:1:3");
+    await input.press("Enter");
+    await expect(tab).toHaveText(/item-final\.ts/);
+    await input.fill("");
+    await expect(tools).toBeVisible();
+    await expect(more).toHaveCount(0);
+  } finally {
+    await app.close();
   }
 });
