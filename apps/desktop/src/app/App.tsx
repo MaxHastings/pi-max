@@ -1164,6 +1164,7 @@ export default function App() {
                       key={selectedSessionKey}
                       transcript={pins.timeline}
                       onSuggest={suggestions.onSuggest}
+                      onRetryTask={suggestions.retryTask}
                       proposal={ready ? suggestions.proposal : undefined}
                       running={selectedSessionRunning}
                       isTranscriptLoading={isTranscriptLoading}

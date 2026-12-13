@@ -127,6 +127,16 @@ export function useSuggestionActions(
     const text = discoveryReference(transcript);
     return text ? { quote: { kind: "discovery" as const, text } } : undefined;
   }, [suggestion, transcript]);
+  /**
+   * Recover an approved task's own wording for review: verbatim, with no rewrite and no new run.
+   * It never carries a discovery reference, so a newer Build suggestion cannot attach itself to an
+   * older task, and it stays absent whenever opening it would do nothing.
+   */
+  const retryTask = useCallback(
+    (initialText: string) => begin(undefined, initialText, initialText),
+    [begin],
+  );
+  const canRetry = active && !session?.archivedAt && !running && !waiting && !draft;
   const onSuggest = active && !session?.archivedAt && !running && !draft ? open : undefined;
   const proposal = useMemo(() => {
     const task = suggestedTask(suggestion);
@@ -141,6 +151,7 @@ export function useSuggestionActions(
   return {
     act,
     review: (initialText: string) => begin(reference, initialText),
+    retryTask: canRetry ? retryTask : undefined,
     open,
     onSuggest,
     proposal,

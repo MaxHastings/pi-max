@@ -1,3 +1,6 @@
+import type { SessionTranscriptRole } from "@pi-gui/session-driver";
+import { CREATED_TASK_TAG } from "./code-suggestion";
+
 const proposal =
   'Explain why in one sentence. If you have a concrete next step, finish with a separate plain line starting with "Task: " followed by one short instruction including how to check it. Use the user’s language after the label. Omit the task line if you need clarification or have no recommendation.';
 const discoveryScope = `Use existing code as context and follow the current direction even if it changes course. Check relevant source with a few focused lookups relative to the project root. Skip build output and .git. ${proposal}`;
@@ -88,6 +91,23 @@ export function approvedTaskText(message: string): string | undefined {
 
 export function approvedTask(prompt: string, text: string): string {
   return prompt.trim() + APPROVED_TASK_SEPARATOR + text.trim();
+}
+
+/**
+ * The wording an approved task can be recovered with, at any later point in the thread. Only an
+ * approved task counts: a steer, ordinary chat, or a discovery prompt never offers a retry, and
+ * the recovered text is the approved wording alone, never the start instructions or reference.
+ */
+export function retryTaskText(message: {
+  readonly role: SessionTranscriptRole;
+  readonly steering?: true;
+  readonly messageTag?: string;
+  readonly text: string;
+}): string | undefined {
+  if (message.role !== "user" || message.steering || message.messageTag !== CREATED_TASK_TAG)
+    return undefined;
+  const text = approvedTaskText(message.text);
+  return text || undefined;
 }
 
 /** Use only the approved wording, never the start instructions or attached reference. */

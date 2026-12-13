@@ -17,6 +17,7 @@ import { CREATED_TASK_TAG } from "../../../contracts/code-suggestion";
 import {
   DEFAULT_SUGGESTION_PROMPTS,
   approvedTaskText,
+  retryTaskText,
 } from "../../../contracts/suggestion-prompts";
 import { printedToolCall, SUGGESTION_MESSAGE_TAGS } from "../../../contracts/suggestion-turn";
 import type { ScheduledTaskOrigin } from "../../../contracts/scheduled-tasks";
@@ -50,6 +51,7 @@ import {
   DiffIcon,
   FileIcon,
   ForkIcon,
+  RefreshIcon,
   SparkIcon,
   TerminalIcon,
 } from "../../ui/icons";
@@ -90,6 +92,7 @@ export function TimelineItem({
   onExtensionAction,
   annotationMarkers,
   onOpenAnnotation,
+  onRetryTask,
 }: {
   readonly item: DisplayTimelineItem;
   readonly expandedToolCallIds?: ReadonlySet<string>;
@@ -104,6 +107,8 @@ export function TimelineItem({
   readonly onExtensionAction?: RunExtensionAction;
   readonly annotationMarkers?: readonly AnnotationMarker[];
   readonly onOpenAnnotation?: OpenAnnotation;
+  /** Recovers an approved task's wording into the review editor. Absent while it would do nothing. */
+  readonly onRetryTask?: (text: string) => void;
 }) {
   switch (item.kind) {
     case "turn-marker":
@@ -123,6 +128,7 @@ export function TimelineItem({
           workspacePath={workspacePath}
           annotationMarkers={annotationMarkers}
           onOpenAnnotation={onOpenAnnotation}
+          onRetryTask={onRetryTask}
         />
       );
     case "activity":
@@ -171,6 +177,7 @@ function TimelineMessage({
   onOpenWorkspaceFileLine,
   annotationMarkers,
   onOpenAnnotation,
+  onRetryTask,
 }: {
   readonly item: SessionTranscriptMessage;
   readonly sourceMessageIndex?: number;
@@ -180,6 +187,7 @@ function TimelineMessage({
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
   readonly annotationMarkers?: readonly AnnotationMarker[];
   readonly onOpenAnnotation?: OpenAnnotation;
+  readonly onRetryTask?: (text: string) => void;
 }) {
   const articleRef = useRef<HTMLElement | null>(null);
   const proposal = useContext(ProposalContext);
@@ -204,6 +212,8 @@ function TimelineMessage({
 
   if (item.role === "user") {
     const copyText = crossProject?.body ?? item.text;
+    // A steer or ordinary chat never offers a retry, and the approved wording alone is recovered.
+    const retry = retryTaskText(item);
     const request = !annotated && !crossProject ? defaultRequest(item) : undefined;
     const body = annotated?.body ?? request?.body ?? copyText;
     return (
@@ -261,9 +271,10 @@ function TimelineMessage({
               />
             )}
           </div>
-          {copyText.trim() ? (
+          {copyText.trim() || retry ? (
             <div className="timeline-item__actions">
-              <MessageCopyButton text={copyText} />
+              {retry ? <RetryTaskButton text={retry} onRetry={onRetryTask} /> : null}
+              {copyText.trim() ? <MessageCopyButton text={copyText} /> : null}
             </div>
           ) : null}
         </div>
@@ -349,6 +360,29 @@ function TimelineMessage({
       ) : null}
       {markers}
     </article>
+  );
+}
+
+function RetryTaskButton({
+  text,
+  onRetry,
+}: {
+  readonly text: string;
+  readonly onRetry?: (text: string) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="timeline-item__action"
+      aria-label="Retry this task"
+      title={onRetry ? "Retry this task" : "Retry needs an idle thread and no task open for review"}
+      data-testid="retry-task"
+      disabled={!onRetry}
+      onClick={() => onRetry?.(text)}
+    >
+      <RefreshIcon />
+      <span className="timeline-item__action-label">Retry task</span>
+    </button>
   );
 }
 

@@ -46,6 +46,7 @@ interface ConversationTimelineProps {
   /** A run with nothing in the transcript yet still shows its Working line, not the empty state. */
   readonly running: boolean;
   readonly proposal?: ContextType<typeof ProposalContext>;
+  readonly onRetryTask?: (text: string) => void;
   readonly onSuggest?: (source: ProjectSuggestionSource) => void;
   readonly isTranscriptLoading: boolean;
   readonly transcriptFailed?: { readonly retrying: boolean } | null;
@@ -68,6 +69,7 @@ export function ConversationTimeline({
   transcript,
   running,
   onSuggest,
+  onRetryTask,
   proposal,
   isTranscriptLoading,
   transcriptFailed = null,
@@ -201,6 +203,7 @@ export function ConversationTimeline({
                           NO_MARKERS
                         }
                         onOpenAnnotation={annotationSelection.openAnnotation}
+                        onRetryTask={onRetryTask}
                         scheduledOrigin={
                           item.kind === "message" ? scheduledOrigins?.get(item.id) : undefined
                         }
@@ -309,6 +312,7 @@ interface MeasuredTimelineItemProps {
   readonly workspacePath?: string;
   readonly annotationMarkers: readonly AnnotationMarker[];
   readonly onOpenAnnotation: OpenAnnotation;
+  readonly onRetryTask?: (text: string) => void;
 }
 
 function MeasuredTimelineItemBase({
@@ -330,6 +334,7 @@ function MeasuredTimelineItemBase({
   workspacePath,
   annotationMarkers,
   onOpenAnnotation,
+  onRetryTask,
 }: MeasuredTimelineItemProps) {
   const rowRef = useRef<HTMLDivElement | null>(null);
 
@@ -378,6 +383,7 @@ function MeasuredTimelineItemBase({
           workspacePath={workspacePath}
           annotationMarkers={annotationMarkers}
           onOpenAnnotation={onOpenAnnotation}
+          onRetryTask={onRetryTask}
         />
       </div>
     </div>
@@ -469,6 +475,7 @@ function areMeasuredTimelineItemPropsEqual(
     prev.workspacePath === next.workspacePath &&
     prev.annotationMarkers === next.annotationMarkers &&
     prev.onOpenAnnotation === next.onOpenAnnotation &&
+    prev.onRetryTask === next.onRetryTask &&
     prev.scheduledOrigin?.taskId === next.scheduledOrigin?.taskId
   );
 }
