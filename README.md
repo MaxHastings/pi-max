@@ -32,7 +32,7 @@ Pi-Max is Max Hastings’s fork of [Matthew Lam’s pi-gui](https://github.com/m
 
 ## Download Pi-Max
 
-**[Download the Apple Silicon Mac preview (.dmg)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.8/Pi-Max-1.0.2-preview.8-arm64.dmg)** · [Release notes and SHA-256](https://github.com/MaxHastings/pi-max/releases/tag/pi-max-v1.0.2-preview.8)
+**[Download the Apple Silicon Mac preview (.dmg)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.9/Pi-Max-1.0.2-preview.9-arm64.dmg)** · [Release notes and SHA-256](https://github.com/MaxHastings/pi-max/releases/tag/pi-max-v1.0.2-preview.9)
 
 This preview is ad-hoc signed, without an Apple Developer ID signature or notarization.
 macOS may block it. Check the download against the release checksum or
@@ -68,13 +68,23 @@ a few words in a reply and choose **Create task** to focus on just that part.
    while keeping the conversation in view. Your unsent chat stays separate.
    For the notes example, you might narrow the task to “Match titles
    regardless of capitalization and add a test. Leave full-text search alone.”
-2. **Start task** gives Pi its normal tools to carry out the approved work. You can steer
-   it while it runs or queue a follow-up. A count beside a repeated shell command
-   helps you see when Pi is retracing its steps.
+2. **Start task** gives Pi its normal tools by default, including shell access when enabled.
+   To limit access in an existing thread, choose **Edit** or **Create task** first.
+   Under **Files Pi may read and edit**, enter up to 32 existing project files, one
+   relative path per line. Check the access summary before you start.
 3. **Review** opens the diff captured for that turn. If the result needs work, **Request fix**
    prepares another draft with the affected files and the original task when available.
    You decide when to start the correction. If the project exceeds capture limits,
    **View uncommitted changes** shows the current Git changes, including other work.
+
+**Selected files** restricts task tools to reading and editing those files. Run checks
+separately. Wait for the task to finish or stop it before sending another message.
+The selection does not remove earlier context or limit what Build and Maintain can inspect.
+Leaving the field empty or starting directly from a suggestion keeps workspace access.
+
+**Retry task** on an approved message reopens its wording for review. Nothing runs until
+you choose **Start task**. Retry and Request fix keep the original file selection even
+after reopening Pi-Max. Start a separate task to change the selection.
 
 Changing course? Edit **Project direction** and choose **Save & Build** or **Save & Maintain**.
 An existing suggestion stays tied to its original direction until you ask for a new one.

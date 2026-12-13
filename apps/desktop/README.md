@@ -7,7 +7,7 @@ On an Apple Silicon Mac, run `pnpm --filter @pi-gui/desktop run package:preview`
 repository root to build a Pi-Max DMG. The command prints its output directory under
 `.artifacts`. This preview uses ad-hoc signing and skips notarization. Its update checker
 reads published releases from MaxHastings/pi-max, including tags like
-`pi-max-v1.0.2-preview.8`. The inherited stable release workflow uses separate `v` tags.
+`pi-max-v1.0.2-preview.9`. The inherited stable release workflow uses separate `v` tags.
 
 macOS is the primary desktop UI verification target. Pull-request CI runs the Core suite on Linux under Xvfb and pushes to `main` run it on macOS; Windows CI validates packaging only. The Linux run does not establish native macOS behavior.
 
@@ -59,13 +59,23 @@ how to try it and what remains unverified.
    for scratch files and external build caches.
    Ordinary chat, extensions and shells on other platforms have
    [different limits](../../docs/architecture.md#build-and-maintain-conversation-turns).
-5. While Pi works, type to **Queue for later** (Enter) or **Steer now** (Cmd/Ctrl + Enter).
+   For a narrower task, open **Edit** or **Create task** in an existing thread.
+   Enter 1–32 existing project-relative paths, one per line, under **Files Pi may read and edit**.
+   Pi can only use its enabled built-in read and edit tools on those files. Run checks
+   separately. Direct Start and an empty selection keep the usual workspace tools.
+   This choice limits task tools. Discovery and context already included in the request
+   are separate.
+5. During an ordinary task, type to **Queue for later** (Enter) or **Steer now** (Cmd/Ctrl + Enter).
+   For a file-restricted task, wait for completion or stop it before sending another message.
    **Stop** stays available with a draft. Large finished file previews fold into the timeline.
    A **2×** or **3×** beside a shell command counts identical commands since your last
    message. You can expand each call separately. Repetition can be useful when testing a fix.
 6. **Review** opens the captured diff for that change. **Request fix** opens a draft with
    the captured file list and the original approved task when available. Review the reference,
    describe what went wrong and start the correction when ready. Cancel leaves the chat draft intact.
+   **Retry task** on the original message reopens the approved wording for review.
+   Both actions keep the original file selection, even after restarting. To change
+   that selection, create a separate task.
    Large Git projects can use the index to capture a small change. Review shows changes made
    during the turn, including any concurrent edits. If the index changes during capture,
    the files exceed the limits or capture is interrupted, **View uncommitted changes** opens
