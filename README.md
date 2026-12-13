@@ -10,21 +10,23 @@ messy, use **Maintain** to find what needs fixing before you build more.
 You edit and approve each task. By default, the agent starts it with fresh context.
 You keep the conversation, the direction and a separate diff for each change.
 
-[![Pi-Max builds Pi-Max. A missing Linux file leads to three builds, a slow search, a maintenance regression, a targeted fix and another build.](./docs/images/pi-max-inside.webp)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.6/Pi-Max-Inside.mp4)
+[![Does Pi-Max need Rust? Pi-Max profiles its own file browser on Linux, catches a broken Rust prototype and ships a smaller tree.](./docs/images/pi-max-lighter.webp)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.8/Pi-Max-Lighter.mp4)
 
-**[Pi-Max builds Pi-Max · 90s with sound](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.6/Pi-Max-Inside.mp4)** · [15s vertical cut](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.6/Pi-Max-Short.mp4) · [Session notes and measurements](./docs/inside-pi-max.md)
+**[Does Pi-Max need Rust? · 90s with sound](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.8/Pi-Max-Lighter.mp4)** · [The Rust desktop experiment · 36s](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.8/Pi-Max-Rust-Pivot.mp4) · [Vertical cut · 15s](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.8/Pi-Max-Lighter-Short.mp4) · [Measurements and replay kits](./docs/lighter-pi-max.md)
 
-We pointed Pi-Max at its own source and asked it to make file search work in a Linux
-checkout with **86,667 files**. Three builds in, we could find the scheduler.
-Then typing `net` rendered **10,669 file rows**.
+We gave Pi-Max one direction. Make itself lighter and faster on large projects.
+With **86,667 Linux files**, the app built **92,424 tree nodes** to show **39 rows**.
 
-Maintain found the bottleneck. The first fix passed its unit tests and hid the
-entire `kernel/` folder when we cleared the search. We used **Request fix** on that
-change, checked it in Electron and went back to Build under the same direction.
+Three builds in, Qwen’s Rust prototype passed a tiny smoke test and returned **1,212 rows**
+on Linux. We sent the failure back with **Request fix**. The repaired helper was fast.
+Then **Maintain** pointed out a cost our benchmark missed. We gave TypeScript another
+try and used **Build** to protect the behavior in Electron.
 
-The film follows a live Qwen session in an isolated copy. Preview 7 includes the
-reviewed search changes. Try `sched core.c` or paste `kernel/sched/core.c:42:7` in
-**Files**. Press Enter to open a single match. Jumping to the line is still a proposal.
+Preview 8 ships that TypeScript change. On our Mac, clearing a Linux file search
+fell from **74.9 to 7.4 ms**. Smaller projects showed mixed results. Then we changed
+direction and tried two small desktop apps side by side.
+
+[Previous episode · How Pi-Max found a missing Linux file](./docs/inside-pi-max.md)
 
 Pi-Max is Max Hastings’s fork of [Matthew Lam’s pi-gui](https://github.com/minghinmatthewlam/pi-gui).
 
