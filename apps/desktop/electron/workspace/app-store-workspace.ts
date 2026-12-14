@@ -99,6 +99,7 @@ export interface WorkspaceOwnerHost {
   beginThreadSuggestion(
     sessionRef: SessionRef,
     intent: DiscoveryIntent,
+    location?: StartThreadInput["location"],
   ): Promise<DesktopAppState | void>;
   sendMessageToSession(
     sessionRef: SessionRef,
@@ -107,11 +108,15 @@ export interface WorkspaceOwnerHost {
     options?: {
       readonly rollbackOptimisticMessageOnError?: boolean;
       readonly messageTag?: string;
+      readonly taskReference?: string;
     },
   ): Promise<void>;
 }
 
-export type WorkspaceThreadInput = StartThreadInput & { readonly taskTitle?: string };
+export type WorkspaceThreadInput = StartThreadInput & {
+  readonly taskTitle?: string;
+  readonly taskReference?: string;
+};
 
 export interface WorkspaceOwner {
   addWorkspace(path: string): Promise<DesktopAppState>;

@@ -20,7 +20,6 @@ import {
   type CustomProviderProbeResult,
 } from "../../contracts/ipc";
 import {
-  type CodeSuggestionRequest,
   type DiscoveryIntent,
   type MessageSuggestionSource,
   type ProjectSuggestionSource,
@@ -69,6 +68,7 @@ import {
   expectRecord,
   expectSetChildSupervisionLoopInput,
   expectStartThreadInput,
+  expectSuggestionLocation,
   expectTaskDraftText,
   expectCreateScheduledTaskInput,
   expectUpdateScheduledTaskInput,
@@ -1260,7 +1260,10 @@ function registerWorkspaceFileIpc(
         if (current?.workspaceId !== input.workspaceId || current.sessionId !== input.sessionId) {
           throw new Error("Return to the task’s thread first.");
         }
-      } else if (input.source || windows.viewForSender(contents).activeView !== "new-thread") {
+      } else if (
+        (input.source && input.source.location?.workspaceId !== input.workspaceId) ||
+        windows.viewForSender(contents).activeView !== "new-thread"
+      ) {
         throw new Error("Open New thread to prepare a project task.");
       }
       return workspace.prepareTaskDraft(input);
@@ -1406,21 +1409,7 @@ function expectTaskSource(raw: unknown): ProjectTaskSource {
       : { passage: expectMessageSuggestionSource(input.passage) };
   }
   if (input.passage !== undefined) throw new Error("Choose one suggestion source.");
-  const location = expectRecord(input.location, "suggestion location");
-  const { kind } = location;
-  const path = expectNonEmptyString(location.path, "path");
-  if (path.length > 4096 || path.includes("\0") || path.split("/").includes("..")) {
-    throw new Error("Invalid suggestion location.");
-  }
-  if (kind === "code") return { location: { ...expectCodeSuggestionSource(location), kind } };
-  if (kind !== "file" && kind !== "directory") throw new Error("Invalid suggestion location.");
-  return {
-    location: {
-      kind,
-      path,
-      workspaceId: expectNonEmptyString(location.workspaceId, "workspaceId"),
-    },
-  };
+  return { location: expectSuggestionLocation(input.location) };
 }
 
 const MAX_TASK_FILES = 32;
@@ -1462,55 +1451,6 @@ function expectMessageSuggestionSource(raw: unknown): MessageSuggestionSource {
     start,
     end,
     ...(input.includeFollowing ? { includeFollowing: true } : {}),
-  };
-}
-
-function expectCodeSuggestionSource(raw: unknown): CodeSuggestionRequest {
-  const input = expectRecord(raw, "code suggestion request");
-  const path = expectNonEmptyString(input.path, "path");
-  const line = input.line;
-  const workspaceId = expectNonEmptyString(input.workspaceId, "workspaceId");
-  const endLine = input.endLine;
-  const codeLine = expectString(input.codeLine, "codeLine");
-  const symbol = input.symbol === undefined ? undefined : expectString(input.symbol, "symbol");
-  const selection =
-    input.selection === undefined ? undefined : expectRecord(input.selection, "code selection");
-  let columns: { startColumn: number; endColumn: number } | undefined;
-  if (selection) {
-    const { startColumn, endColumn } = selection;
-    if (
-      typeof startColumn !== "number" ||
-      !Number.isSafeInteger(startColumn) ||
-      startColumn < 0 ||
-      typeof endColumn !== "number" ||
-      !Number.isSafeInteger(endColumn) ||
-      endColumn < 0 ||
-      (line === endLine && endColumn <= startColumn)
-    ) {
-      throw new Error("Invalid code selection.");
-    }
-    columns = { startColumn, endColumn };
-  }
-  if (
-    path.length > 4096 ||
-    typeof line !== "number" ||
-    !Number.isSafeInteger(line) ||
-    line < 1 ||
-    typeof endLine !== "number" ||
-    !Number.isSafeInteger(endLine) ||
-    endLine < line ||
-    codeLine.length > 10_000 ||
-    (symbol?.length ?? 0) > 128
-  )
-    throw new Error("Invalid code suggestion request.");
-  return {
-    path,
-    line,
-    workspaceId,
-    endLine,
-    codeLine,
-    ...(symbol ? { symbol } : {}),
-    ...(columns ? { selection: columns } : {}),
   };
 }
 

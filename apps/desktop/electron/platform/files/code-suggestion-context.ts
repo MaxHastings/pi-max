@@ -1,11 +1,14 @@
 import type {
   CodeLocation,
+  SuggestionLocation,
   CodeSuggestionContext,
   CodeSuggestionExcerpt,
   CodeSuggestionRequest,
   MessageSuggestionContext,
   MessageSuggestionSource,
 } from "../../../contracts/code-suggestion";
+import type { TaskReference } from "../../../contracts/suggestion-prompts";
+import { resolveExistingWorkspacePath } from "./workspace-paths";
 import { readWorkspaceFile } from "./app-store-files";
 
 const MAX_EXCERPT_CHARS = 2_400;
@@ -14,6 +17,19 @@ const MAX_FULL_FILE_BYTES = 4_096;
 const DECLARATION =
   /\b(?:class|def|enum|fn|func|function|impl|interface|record|struct|trait|type)\s+([\p{ID_Start}_$][\p{ID_Continue}$]*)/u;
 
+export async function resolveLocationReference(
+  workspacePath: string,
+  location: SuggestionLocation,
+): Promise<TaskReference> {
+  await resolveExistingWorkspacePath(workspacePath, location.path);
+  if (location.kind === "code") {
+    const code = await buildCodeSuggestionContext(workspacePath, location);
+    if (!code) throw new Error("The selected code changed. Select it again.");
+    const { path, startLine, text } = code.anchor;
+    return { kind: "code", path, startLine, text };
+  }
+  return { kind: location.kind, path: location.path };
+}
 export async function buildCodeSuggestionContext(
   workspacePath: string,
   request: CodeSuggestionRequest,

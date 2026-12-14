@@ -1,5 +1,9 @@
 import { readDirection } from "../../contracts/project-direction";
-import { MAX_TASK_DRAFT_LENGTH } from "../../contracts/code-suggestion";
+import {
+  MAX_TASK_DRAFT_LENGTH,
+  type CodeSuggestionRequest,
+  type SuggestionLocation,
+} from "../../contracts/code-suggestion";
 import {
   parseExtensionAction,
   type ExtensionFlagValues,
@@ -238,6 +242,71 @@ export function expectTaskDraftText(value: unknown): string {
   return text;
 }
 
+function expectCodeSuggestionSource(raw: unknown): CodeSuggestionRequest {
+  const input = expectRecord(raw, "code suggestion request");
+  const path = expectNonEmptyString(input.path, "path");
+  const line = input.line;
+  const workspaceId = expectNonEmptyString(input.workspaceId, "workspaceId");
+  const endLine = input.endLine;
+  const codeLine = expectString(input.codeLine, "codeLine");
+  const symbol = input.symbol === undefined ? undefined : expectString(input.symbol, "symbol");
+  const selection =
+    input.selection === undefined ? undefined : expectRecord(input.selection, "code selection");
+  let columns: { startColumn: number; endColumn: number } | undefined;
+  if (selection) {
+    const { startColumn, endColumn } = selection;
+    if (
+      typeof startColumn !== "number" ||
+      !Number.isSafeInteger(startColumn) ||
+      startColumn < 0 ||
+      typeof endColumn !== "number" ||
+      !Number.isSafeInteger(endColumn) ||
+      endColumn < 0 ||
+      (line === endLine && endColumn <= startColumn)
+    ) {
+      throw new Error("Invalid code selection.");
+    }
+    columns = { startColumn, endColumn };
+  }
+  if (
+    path.length > 4096 ||
+    typeof line !== "number" ||
+    !Number.isSafeInteger(line) ||
+    line < 1 ||
+    typeof endLine !== "number" ||
+    !Number.isSafeInteger(endLine) ||
+    endLine < line ||
+    codeLine.length > 10_000 ||
+    (symbol?.length ?? 0) > 128
+  )
+    throw new Error("Invalid code suggestion request.");
+  return {
+    path,
+    line,
+    workspaceId,
+    endLine,
+    codeLine,
+    ...(symbol ? { symbol } : {}),
+    ...(columns ? { selection: columns } : {}),
+  };
+}
+
+export function expectSuggestionLocation(raw: unknown): SuggestionLocation {
+  const location = expectRecord(raw, "suggestion location");
+  const { kind } = location;
+  const path = expectNonEmptyString(location.path, "path");
+  if (path.length > 4096 || path.includes("\0") || path.split("/").includes("..")) {
+    throw new Error("Invalid suggestion location.");
+  }
+  if (kind === "code") return { ...expectCodeSuggestionSource(location), kind };
+  if (kind !== "file" && kind !== "directory") throw new Error("Invalid suggestion location.");
+  return {
+    kind,
+    path,
+    workspaceId: expectNonEmptyString(location.workspaceId, "workspaceId"),
+  };
+}
+
 export function expectStartThreadInput(value: unknown): StartThreadInput {
   const record = expectRecord(value, "input");
   const environment = record.environment;
@@ -269,7 +338,12 @@ export function expectStartThreadInput(value: unknown): StartThreadInput {
   ) {
     throw new TypeError("Invalid direct task.");
   }
+  const location =
+    record.location === undefined ? undefined : expectSuggestionLocation(record.location);
+  if (location && ((!directTask && !suggestion) || location.workspaceId !== record.rootWorkspaceId))
+    throw new Error("Select a file in the current project.");
   return {
+    ...(location ? { location } : {}),
     rootWorkspaceId: expectNonEmptyString(record.rootWorkspaceId, "input.rootWorkspaceId"),
     environment,
     ...(suggestion ? { suggestion } : {}),

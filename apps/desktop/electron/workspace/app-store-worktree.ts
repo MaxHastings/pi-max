@@ -3,6 +3,8 @@ import { realpath } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import type { WorktreeCatalogEntry } from "@pi-gui/catalogs";
 import type { SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
+import { resolveLocationReference } from "../platform/files/code-suggestion-context";
+import { describeTaskReference, wrapTaskReference } from "../../contracts/suggestion-prompts";
 import { CREATED_TASK_TAG } from "../../contracts/code-suggestion";
 import type {
   CreateWorktreeInput,
@@ -127,9 +129,15 @@ export async function startThread(
     });
 
     if (input.suggestion) {
-      store.beginThreadSuggestion(session.ref, input.suggestion.intent).catch((error: unknown) => {
-        console.error("[app-store-worktree] could not report suggestion error", error);
-      });
+      store
+        .beginThreadSuggestion(
+          session.ref,
+          input.suggestion.intent,
+          input.location ? { ...input.location, workspaceId: session.ref.workspaceId } : undefined,
+        )
+        .catch((error: unknown) => {
+          console.error("[app-store-worktree] could not report suggestion error", error);
+        });
       return state;
     }
 
@@ -146,7 +154,9 @@ export async function startThread(
       void store
         .sendMessageToSession(session.ref, prompt, attachments, {
           rollbackOptimisticMessageOnError: false,
-          ...(input.directTask ? { messageTag: CREATED_TASK_TAG } : {}),
+          ...(input.directTask
+            ? { messageTag: CREATED_TASK_TAG, taskReference: input.taskReference }
+            : {}),
         })
         .catch((error) => {
           void store.withError(error).catch((error: unknown) => {
@@ -194,6 +204,18 @@ async function prepareThread(
     const created = await store.worktreeManager.createWorktree(rootWorkspace, worktreeOptions);
     rollbackWorktree = () => rollbackCreatedWorktree(store, rootWorkspace, worktreeOptions);
     try {
+      // A fresh checkout may omit uncommitted files or contain different code.
+      if (input.location) {
+        const checkoutReference = await resolveLocationReference(created.path, input.location);
+        if (
+          input.taskReference &&
+          input.taskReference !== wrapTaskReference(describeTaskReference(checkoutReference))
+        ) {
+          throw new Error(
+            "The worktree has different code. Choose Local or select the code in that checkout.",
+          );
+        }
+      }
       const synced = await store.driver.syncWorkspace(created.path, created.displayName);
       targetWorkspace = synced.workspace;
     } catch (error) {

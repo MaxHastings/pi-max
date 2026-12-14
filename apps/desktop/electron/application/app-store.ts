@@ -24,7 +24,7 @@ import {
   saveSuggestionProjectGoal,
 } from "../platform/files/suggestion-project-goal";
 import {
-  buildCodeSuggestionContext,
+  resolveLocationReference,
   buildMessageSuggestionContext,
 } from "../platform/files/code-suggestion-context";
 import {
@@ -35,7 +35,6 @@ import {
   SUGGESTION_MESSAGE_TAGS,
   type SuggestionAction,
 } from "../../contracts/suggestion-turn";
-import { resolveExistingWorkspacePath } from "../platform/files/workspace-paths";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import { sessionKey } from "@pi-gui/session-driver";
 import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-driver";
@@ -535,10 +534,10 @@ export class DesktopAppStore {
       reloadTranscriptFromDriver: (sessionRef) => this.reloadTranscriptFromDriver(sessionRef),
       setPendingAutoTitle: (sessionRef, pending) => this.setPendingAutoTitle(sessionRef, pending),
       getPendingAutoTitle: (sessionRef) => this.getPendingAutoTitle(sessionRef),
-      beginThreadSuggestion: (target, intent) =>
+      beginThreadSuggestion: (target, intent, location) =>
         this.sendSuggestion(target, {
           action: "discover",
-          source: { kind: "project", intent },
+          source: { kind: "project", intent, location },
         }).catch((error: unknown) => this.withSessionError(target, error)),
       sendMessageToSession: (sessionRef, text, attachments, sendOptions) =>
         this.conversationOwner.sendMessageToSession(sessionRef, text, attachments, sendOptions),
@@ -1027,6 +1026,17 @@ export class DesktopAppStore {
     return path;
   }
 
+  private async locationReference(
+    workspaceId: string,
+    location: NonNullable<ProjectTaskSource["location"]>,
+  ): Promise<TaskReference> {
+    const workspace = this.workspaceRefFromState(workspaceId);
+    if (!workspace || location.workspaceId !== workspaceId) {
+      throw new Error("Open the file in this thread’s checkout.");
+    }
+    return resolveLocationReference(workspace.path, location);
+  }
+
   private async resolveSuggestionReference(
     target: SessionRef,
     { location, passage, quote }: ProjectTaskSource,
@@ -1034,20 +1044,7 @@ export class DesktopAppStore {
   ): Promise<TaskReference | undefined> {
     if (quote && (purpose === "task" || quote.kind === "selection"))
       return { kind: "message", passage: quote.text };
-    if (location) {
-      const workspace = this.workspaceRefFromState(target.workspaceId);
-      if (!workspace || location.workspaceId !== target.workspaceId) {
-        throw new Error("Open the file in this thread’s checkout.");
-      }
-      await resolveExistingWorkspacePath(workspace.path, location.path);
-      if (location.kind === "code") {
-        const code = await buildCodeSuggestionContext(workspace.path, location);
-        if (!code) throw new Error("The selected code changed. Select it again.");
-        const { path, startLine, text } = code.anchor;
-        return { kind: "code", path, startLine, text };
-      }
-      return { kind: location.kind, path: location.path };
-    }
+    if (location) return this.locationReference(target.workspaceId, location);
     if (passage) {
       const transcript =
         this.sessionState.transcriptCache.get(sessionKey(target)) ??
@@ -1089,7 +1086,9 @@ export class DesktopAppStore {
     const selected =
       target && input.source
         ? await this.resolveSuggestionReference(target, input.source, "task")
-        : undefined;
+        : input.source?.location
+          ? await this.locationReference(input.workspaceId, input.source.location)
+          : undefined;
     const reference = selected ? describeTaskReference(selected) : undefined;
     if (input.text === undefined) return { reference };
 
@@ -1616,11 +1615,18 @@ export class DesktopAppStore {
         ...input.suggestion.direction,
       });
     }
+    const reference =
+      input.directTask && input.location
+        ? await this.locationReference(input.rootWorkspaceId, input.location)
+        : undefined;
     return this.workspaceOwner.startThread(
       input.directTask && input.prompt
         ? {
             ...input,
             taskTitle: taskTitle(input.prompt),
+            ...(reference
+              ? { taskReference: wrapTaskReference(describeTaskReference(reference)) }
+              : {}),
             prompt: approvedTask(this.state.suggestionPrompts.start, input.prompt),
           }
         : input,
