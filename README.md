@@ -53,6 +53,12 @@ Open a local project and optionally enter a **Project direction**. For example, 
 easier to find old notes without knowing their exact titles.” The app saves this direction
 in your local profile and shares it across the project’s worktrees.
 
+Have several ideas? Write them together and choose **Refine direction**. Review the
+objectives, edit them or undo the rewrite before saving. Pick one focus for **Build**
+and **Maintain**, or select **Let Pi choose** to include all objectives. Click the
+direction summary to add more thoughts. Refinement sends the full draft and all
+objectives to your selected model.
+
 | If you want to…           | Choose          | What happens                                            |
 | ------------------------- | --------------- | ------------------------------------------------------- |
 | Add a capability          | **Build**       | Pi inspects the project and recommends one improvement. |

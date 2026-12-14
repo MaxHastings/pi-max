@@ -1928,3 +1928,131 @@ test("selected file access stays on the approved edit through Request fix and Re
     await server.close();
   }
 });
+
+test("refine, focus, reopen and switch objectives without losing other ideas", async ({}, info) => {
+  const aim = "Make an editor for writers.";
+  const first = "Save working drafts.";
+  const second = "Add a quiet reading mode.";
+  const revised = "Save working drafts offline.";
+  const notes = "Drafts should work offline too";
+  const { server, launch } = await setup((request) => {
+    const text = requestText(request);
+    if (!text.startsWith("<project_direction_draft>")) return { text: response };
+    return {
+      text: JSON.stringify({
+        direction: aim,
+        objectives: text.includes(notes)
+          ? [{ id: 0, text: revised }]
+          : [{ text: first }, { text: second }],
+      }),
+    };
+  });
+  let app = await launch();
+  try {
+    let page = await app.firstWindow();
+    await createNamedThread(page, "Writing");
+    await page.getByRole("button", { name: "Set project direction" }).click();
+    const dialog = () => page.getByRole("dialog", { name: "Project direction" });
+    const refine = () => dialog().getByRole("button", { name: "Refine direction" }).click();
+    await dialog()
+      .getByLabel("Project direction", { exact: true })
+      .fill("An editor for writers. Save drafts, and give me a quiet reading mode.");
+    await refine();
+    await dialog().getByLabel("Focus on objective 2").check();
+    await dialog().getByLabel("New thoughts").fill(notes);
+    await refine();
+    await expect(dialog().getByLabel("Objective 1", { exact: true })).toHaveValue(revised);
+    await expect(dialog().getByLabel("Focus on objective 2")).toBeChecked();
+    await dialog().getByRole("button", { name: "Undo" }).click();
+    await expect(dialog().getByLabel("New thoughts")).toHaveValue(notes);
+    await expect(dialog().getByLabel("Objective 1", { exact: true })).toHaveValue(first);
+    await refine();
+    await expect(dialog().getByLabel("Objective 1", { exact: true })).toHaveValue(revised);
+    await page.screenshot({ path: info.outputPath("organized.png") });
+    await dialog().getByRole("button", { name: "Save & Build" }).click();
+    await expect
+      .poll(() => requestText(server.requests.at(-1)!))
+      .toBe(
+        DEFAULT_SUGGESTION_PROMPTS["next-step"] +
+          "\n\nProject direction: " +
+          aim +
+          "\n\nCurrent focus: " +
+          second,
+      );
+    await expect(page.getByRole("button", { name: "Try this", exact: true })).toBeEnabled();
+    await app.close();
+    app = await launch();
+    page = await app.firstWindow();
+    const picker = page.getByRole("combobox", { name: "Current focus" });
+    await expect(picker).toHaveValue("1");
+    await picker.selectOption({ label: revised });
+    await expect(picker).toHaveValue("0");
+    await page.getByRole("button", { name: "Maintain", exact: true }).click();
+    await expect
+      .poll(() => requestText(server.requests.at(-1)!))
+      .toBe(
+        DEFAULT_SUGGESTION_PROMPTS.maintain +
+          "\n\nProject direction: " +
+          aim +
+          "\n\nCurrent focus: " +
+          revised,
+      );
+    await expect(page.getByRole("button", { name: "Try this", exact: true })).toBeEnabled();
+    await openNewThreadSurface(page);
+    await expect(picker).toHaveValue("0");
+    await expect(page.getByLabel("New thoughts")).toHaveCount(0);
+    await page.getByRole("button", { name: "Edit project direction" }).click();
+    await expect(dialog().getByLabel("Focus on objective 1")).toBeChecked();
+    await dialog().getByRole("button", { name: "Cancel" }).click();
+    await picker.selectOption({ label: "Let Pi choose" });
+    await expect(picker).toHaveValue("");
+    await page.screenshot({ path: info.outputPath("choice.png") });
+    await page.getByRole("button", { name: "Build", exact: true }).click();
+    await expect
+      .poll(() => requestText(server.requests.at(-1)!))
+      .toContain("Choose one objective:\n- " + revised + "\n- " + second);
+    await expect(page.getByRole("combobox", { name: "Current focus" })).toHaveValue("");
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("a new thread opens multiple ideas in a reversible editor and keeps the home compact", async ({}, info) => {
+  const rough = "Make a writing app. Save locally and add dark mode.";
+  const { server, launch } = await setup(() => ({
+    text: JSON.stringify({
+      direction: "Make a writing app.",
+      objectives: [{ text: "Save locally" }, { text: "Dark mode" }],
+    }),
+  }));
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    const field = page.getByLabel("Project direction", { exact: true });
+    await field.fill(rough);
+    await page.getByRole("button", { name: "Refine direction" }).click();
+    const modal = page.getByRole("dialog", { name: "Project direction" });
+    await modal.getByLabel("Focus on objective 2").check();
+    await modal.getByRole("button", { name: "Undo" }).click();
+    await expect(modal.getByRole("textbox", { name: "Project direction" })).toHaveValue(rough);
+    await modal.getByRole("button", { name: "Cancel" }).click();
+    await expect(field).toHaveValue(rough);
+    await page.getByRole("button", { name: "Refine direction" }).click();
+    await modal.getByLabel("Focus on objective 2").check();
+    await modal.getByLabel("Remove objective 1").click();
+    await expect(modal.getByLabel("Focus on objective 1")).toBeChecked();
+    await modal.getByRole("button", { name: "Undo" }).click();
+    await modal.getByRole("button", { name: "Save direction" }).click();
+    await expect(modal).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "Current focus" })).toHaveValue("1");
+    await expect(page.getByRole("textbox")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Save direction" })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("home.png"), scale: "css" });
+    expect(server.requests).toHaveLength(2);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});

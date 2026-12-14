@@ -1,3 +1,4 @@
+import { directionContext } from "../../contracts/project-direction";
 import {
   approvedTask,
   taskInstruction,
@@ -978,8 +979,7 @@ export class DesktopAppStore {
     return saveSuggestionProjectGoal(
       this.userDataDir,
       this.suggestionProjectPath(viewWorkspaceId, input.workspaceId),
-      input.text,
-      input.revision,
+      input,
     );
   }
 
@@ -1105,7 +1105,9 @@ export class DesktopAppStore {
     const direction =
       input.source?.quote?.kind === "discovery"
         ? ""
-        : (await this.getSuggestionProjectGoal(input.workspaceId, input.workspaceId)).text;
+        : directionContext(
+            await this.getSuggestionProjectGoal(input.workspaceId, input.workspaceId),
+          );
     const signal = AbortSignal.timeout(45_000);
     const refined = (
       await this.driver.runtimeSupervisor.completeText(workspace, {
@@ -1184,10 +1186,7 @@ export class DesktopAppStore {
       let messageTag: string;
       if (request.action === "discover") {
         const { intent } = request.source;
-        const { text: direction } = await this.getSuggestionProjectGoal(
-          target.workspaceId,
-          target.workspaceId,
-        );
+        const goal = await this.getSuggestionProjectGoal(target.workspaceId, target.workspaceId);
         const reference = await this.resolveSuggestionReference(
           target,
           request.source,
@@ -1195,7 +1194,7 @@ export class DesktopAppStore {
         );
         prompt = assembleSuggestionMessage(
           settings[intent],
-          direction,
+          directionContext(goal),
           reference ? [reference] : [],
         );
         messageTag = SUGGESTION_MESSAGE_TAGS[intent];
@@ -1612,11 +1611,9 @@ export class DesktopAppStore {
 
   async startThread(input: StartThreadInput): Promise<DesktopAppState> {
     if (input.suggestion) {
-      const { text, revision } = input.suggestion.direction;
       await this.saveSuggestionProjectGoal(input.rootWorkspaceId, {
         workspaceId: input.rootWorkspaceId,
-        text,
-        revision,
+        ...input.suggestion.direction,
       });
     }
     return this.workspaceOwner.startThread(

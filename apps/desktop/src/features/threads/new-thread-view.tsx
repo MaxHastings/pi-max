@@ -189,7 +189,7 @@ export function NewThreadView({
             <PiLogoMark />
           </div>
           <h1 className="new-thread__title">
-            {taskDraft ? workspace.name : `What direction do you want to take ${workspace.name}?`}
+            {taskDraft ? "Create task" : "What direction do you want to take?"}
           </h1>
           <div className="new-thread__workspace-picker">
             <select
@@ -218,6 +218,7 @@ export function NewThreadView({
             needsModel={modelOnboarding.requiresModelSelection}
             startError={suggestionError}
             onStart={onStartSuggestion}
+            onAsk={chatOpen ? undefined : () => setChatRequested(true)}
             onCreateTask={() => {
               setTaskDraft({
                 workspaceId: workspace.id,
@@ -254,16 +255,6 @@ export function NewThreadView({
             onOpenSettings={onOpenModelSettings}
           />
         </div>
-        {!taskDraft && !chatOpen && (
-          <button
-            type="button"
-            className="button button--secondary new-thread__ask"
-            onClick={() => setChatRequested(true)}
-            disabled={startingSuggestion}
-          >
-            Ask Pi a question
-          </button>
-        )}
         {!taskDraft && chatOpen && (
           <div className="new-thread__composer composer" inert={startingSuggestion}>
             <div className="conversation conversation--composer">

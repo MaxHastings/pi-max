@@ -1,3 +1,4 @@
+import { readDirection } from "../../contracts/project-direction";
 import { MAX_TASK_DRAFT_LENGTH } from "../../contracts/code-suggestion";
 import {
   parseExtensionAction,
@@ -256,7 +257,10 @@ export function expectStartThreadInput(value: unknown): StartThreadInput {
       record.attachments !== undefined
     )
       throw new TypeError("Invalid suggestion thread input.");
-    suggestion = { intent: input.intent, direction: { text, revision } };
+    suggestion = {
+      intent: input.intent,
+      direction: { ...readDirection({ ...direction, text }), revision },
+    };
   }
   const directTask = record.directTask;
   if (

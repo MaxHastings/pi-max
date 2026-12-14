@@ -1,3 +1,4 @@
+import { readDirection } from "../../contracts/project-direction";
 import type { SuggestionAction } from "../../contracts/suggestion-turn";
 import { ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import path from "node:path";
@@ -1207,7 +1208,7 @@ function registerWorkspaceFileIpc(
       }
       return {
         workspaceId: expectNonEmptyString(input.workspaceId, "workspaceId"),
-        text,
+        ...readDirection({ ...input, text }),
         revision,
       };
     },

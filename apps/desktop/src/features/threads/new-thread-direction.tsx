@@ -1,4 +1,6 @@
-import { useEffect, useId, useState } from "react";
+import { FocusPicker, RefineControls, useDirectionEditor } from "../workbench/direction-editor";
+import { sameDirection, type DirectionDraft } from "../../../contracts/project-direction";
+import { useEffect, useState } from "react";
 import {
   WORKFLOW_ACTIONS,
   type PrepareTaskDraftInput,
@@ -6,8 +8,8 @@ import {
 } from "../../../contracts/code-suggestion";
 import type { StartThreadInput } from "../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../contracts/ipc";
-import { SparkIcon } from "../../ui/icons";
-import { suggestionGoalChanges } from "../workbench/project-goal";
+import { SparkIcon, PencilIcon } from "../../ui/icons";
+import { ProjectGoalDialog, suggestionGoalChanges } from "../workbench/project-goal";
 
 export function NewThreadDirection({
   api,
@@ -19,7 +21,9 @@ export function NewThreadDirection({
   onStart,
   onCreateTask,
   onClearError,
+  onAsk,
 }: {
+  readonly onAsk?: () => void;
   readonly api: PiDesktopApi;
   readonly workspaceId: string;
   readonly model?: PrepareTaskDraftInput["model"];
@@ -30,11 +34,10 @@ export function NewThreadDirection({
   readonly onStart: (suggestion: NonNullable<StartThreadInput["suggestion"]>) => void;
   readonly onCreateTask: () => void;
 }) {
-  const inputId = useId();
   const [direction, setDirection] = useState<SuggestionProjectGoal>();
-  const [draft, setDraft] = useState("");
-  const [previous, setPrevious] = useState<string>();
-  const [refining, setRefining] = useState(false);
+  const editor = useDirectionEditor();
+  const { draft, refining, reset } = editor;
+  const [editing, setEditing] = useState<{ preview?: DirectionDraft }>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
@@ -45,7 +48,7 @@ export function NewThreadDirection({
       (next) => {
         if (cancelled) return;
         setDirection(next);
-        setDraft(next.text);
+        reset(next);
       },
       (error: unknown) => {
         if (!cancelled) setError(describeError(error));
@@ -56,39 +59,20 @@ export function NewThreadDirection({
     };
   }, [api, reload, workspaceId]);
 
-  const text = draft.trim();
   const busy = saving || starting || refining;
-  const dirty = direction && text !== direction.text;
-  const canStart = Boolean(direction && !busy && !needsModel);
+  const dirty = direction && !sameDirection(draft, direction);
+  const canStart = Boolean(direction && !busy && !needsModel && editor.ready);
 
-  function refine() {
-    setRefining(true);
-    setError("");
-    api.refineSuggestionProjectGoal({ workspaceId, text, model }).then(
-      (next) => {
-        if (next !== draft) {
-          setPrevious(draft);
-          setDraft(next);
-        }
-        setRefining(false);
-      },
-      (failure: unknown) => {
-        setError(describeError(failure));
-        setRefining(false);
-      },
-    );
-  }
-
-  function save(afterSave?: () => void) {
+  function save(nextDraft: DirectionDraft, afterSave?: () => void) {
     if (!direction || busy) return;
     setSaving(true);
     setError("");
-    api.saveSuggestionProjectGoal({ workspaceId, text, revision: direction.revision }).then(
+    api.saveSuggestionProjectGoal({ workspaceId, ...nextDraft, revision: direction.revision }).then(
       (next) => {
         setDirection(next);
-        setDraft(next.text);
+        reset(next);
         setSaving(false);
-        setPrevious(undefined);
+        setEditing(undefined);
         afterSave?.();
         suggestionGoalChanges.dispatchEvent(new Event("change"));
       },
@@ -101,51 +85,82 @@ export function NewThreadDirection({
 
   return (
     <div className="new-thread__direction">
-      <div className="new-thread__direction-heading">
-        <label htmlFor={inputId}>Project direction</label>
-        {previous !== undefined && (
+      {editing && direction && (
+        <ProjectGoalDialog
+          initial={draft}
+          saved={direction}
+          preview={editing.preview}
+          busy={saving || starting}
+          error={error || startError || ""}
+          canDiscover={!needsModel}
+          needsModel={needsModel}
+          onClose={() => {
+            setEditing(undefined);
+            onClearError();
+          }}
+          onRefine={(text) => api.refineSuggestionProjectGoal({ workspaceId, text, model })}
+          onSave={(value, intent) =>
+            intent
+              ? onStart({ intent, direction: { ...value, revision: direction.revision } })
+              : save(value)
+          }
+        />
+      )}
+      {draft.objectives?.length ? (
+        <div className="new-thread__summary">
           <button
+            className="new-thread__edit"
             type="button"
-            className="button button--ghost"
+            aria-label="Edit project direction"
             disabled={busy}
-            onClick={() => {
-              setDraft(previous);
-              setPrevious(undefined);
-              setError("");
-            }}
+            onClick={() => setEditing({})}
           >
-            Undo
+            <span>{draft.text || "Project direction"}</span>
+            <PencilIcon />
           </button>
-        )}
-        <button
-          type="button"
-          className="button button--ghost"
-          disabled={!text || busy || needsModel}
-          onClick={refine}
-        >
-          <SparkIcon />
-          {refining ? "Refining…" : "Refine direction"}
-        </button>
-      </div>
-      <textarea
-        id={inputId}
-        aria-describedby={`${inputId}-storage`}
-        rows={2}
-        value={draft}
-        onChange={(event) => {
-          setPrevious(undefined);
-          setDraft(event.currentTarget.value);
-        }}
-        placeholder="What do you want to make possible in this project?"
-        disabled={!direction || busy}
-      />
-      <p className="new-thread__direction-storage" id={`${inputId}-storage`}>
-        {dirty
-          ? "Unsaved · Build, Maintain and Create task save this direction."
-          : text
-            ? "Saved for this project and its worktrees."
-            : "Optional · Guides suggestions across this project and its worktrees."}
-      </p>
+          <FocusPicker
+            draft={draft}
+            disabled={busy}
+            onChange={(focus) => save({ ...draft, focus })}
+          />
+        </div>
+      ) : (
+        <div className="new-thread__entry">
+          <textarea
+            aria-label="Project direction"
+            rows={2}
+            value={draft.text}
+            onChange={(event) => editor.edit({ ...draft, text: event.target.value })}
+            placeholder="Describe the direction or drop a few ideas here…"
+            disabled={!direction || busy}
+          />
+          <div className="new-thread__direction-heading">
+            {editor.hasContent && (
+              <RefineControls
+                editor={editor}
+                disabled={!direction || busy || needsModel}
+                request={(text) => api.refineSuggestionProjectGoal({ workspaceId, text, model })}
+                onOrganized={(preview) => setEditing({ preview })}
+              />
+            )}
+            <button
+              className="icon-button"
+              aria-label="Expand project direction"
+              title="Edit direction and objectives"
+              type="button"
+              disabled={!direction || busy}
+              onClick={() => setEditing({})}
+            >
+              <PencilIcon />
+            </button>
+          </div>
+        </div>
+      )}
+      {editor.error && (
+        <p role="alert" className="settings-warning">
+          {editor.error}
+        </p>
+      )}
       <div className="new-thread__direction-actions">
         {WORKFLOW_ACTIONS.map(({ intent, label }) => (
           <button
@@ -162,26 +177,39 @@ export function NewThreadDirection({
             }
             onClick={() => {
               if (intent === "create-task") {
-                if (dirty) save(onCreateTask);
+                if (dirty) save(draft, onCreateTask);
                 else onCreateTask();
-              } else if (direction) onStart({ intent, direction: { ...direction, text } });
+              } else if (direction)
+                onStart({ intent, direction: { ...draft, revision: direction.revision } });
             }}
           >
             {intent === "next-step" && <SparkIcon />}
             {label}
           </button>
         ))}
-        <button
-          className="button button--secondary new-thread__direction-save"
-          type="button"
-          disabled={!direction || text === direction.text || busy}
-          onClick={() => save()}
-        >
-          {saving ? "Saving…" : "Save direction"}
-        </button>
+        {onAsk && (
+          <button
+            type="button"
+            className="button button--ghost new-thread__ask"
+            disabled={starting}
+            onClick={onAsk}
+          >
+            Ask Pi a question
+          </button>
+        )}
+        {!draft.objectives?.length && (
+          <button
+            className="button button--ghost new-thread__direction-save"
+            type="button"
+            disabled={!direction || !dirty || busy || !editor.ready}
+            onClick={() => save(draft)}
+          >
+            {saving ? "Saving…" : "Save direction"}
+          </button>
+        )}
       </div>
       {starting && <p role="status">Opening thread…</p>}
-      {(error || startError) && (
+      {!editing && (error || startError) && (
         <div className="settings-warning" role="alert">
           {error || startError}
           {(!direction || (error || startError)?.includes("Project direction changed")) && (

@@ -1829,7 +1829,7 @@ export async function clickSession(window: Page, sessionTitle: string): Promise<
 }
 
 export async function openNewThreadSurface(window: Page): Promise<void> {
-  const direction = window.getByLabel("Project direction", { exact: true });
+  const direction = window.locator(".new-thread__direction");
   if (await direction.isVisible()) return;
   const button = window
     .locator(".sidebar")
@@ -1850,7 +1850,7 @@ export async function openNewThread(window: Page): Promise<void> {
 
 export async function expectNewThreadWorkspace(window: Page, workspacePath: string): Promise<void> {
   const workspace = await waitForWorkspaceByPath(window, workspacePath);
-  await expect(window.getByLabel("Project direction", { exact: true })).toBeVisible({
+  await expect(window.locator(".new-thread__direction")).toBeVisible({
     timeout: 15_000,
   });
   await expect(window.locator(".new-thread__workspace")).toHaveValue(workspace.id);

@@ -1,3 +1,4 @@
+import type { DirectionDraft } from "./project-direction";
 export interface CodeLocation {
   readonly path: string;
   readonly line: number;
@@ -76,13 +77,10 @@ export interface CodeSuggestionContext {
   readonly truncated?: true;
 }
 
-export interface SuggestionProjectGoal {
-  readonly text: string;
+export interface SuggestionProjectGoal extends DirectionDraft {
   readonly revision: string;
 }
 
-export interface SaveSuggestionProjectGoal {
+export interface SaveSuggestionProjectGoal extends SuggestionProjectGoal {
   readonly workspaceId: string;
-  readonly text: string;
-  readonly revision: string;
 }

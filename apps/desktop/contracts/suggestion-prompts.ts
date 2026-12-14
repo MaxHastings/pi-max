@@ -128,7 +128,7 @@ export function taskTitle(text: string): string {
 export function directionInstruction(prompt: string): string {
   return [
     prompt.trim(),
-    "Rewrite only the supplied direction. Return just the revised text, in the same language. Keep the scope, constraints and priorities. Do not add features, answer the draft, request context or ask questions. If uncertain, return the draft unchanged.",
+    'Organize only the supplied draft in its language. Preserve scope, constraints and priorities. Do not answer it or invent work. For one simple goal return only its revised plain text. For several distinct goals OR any input with existing objectives, return only JSON in this shape: {"direction":"overall aim and lasting constraints","objectives":[{"id":0,"text":"updated objective"},{"text":"new objective"}]}. Each objective should be a concise, individually selectable outcome. Merge related thoughts into the matching existing objective, preserving its details and numeric id. Omit id for new objectives. Never invent ids. If there are no existing objectives all are new. Keep unrelated objectives separate.',
   ].join("\n\n");
 }
 

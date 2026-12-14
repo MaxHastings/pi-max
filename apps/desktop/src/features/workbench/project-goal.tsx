@@ -5,8 +5,14 @@ import type {
   SuggestionProjectGoal,
 } from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
-import { ChevronDownIcon, PencilIcon, SparkIcon } from "../../ui/icons";
+import {
+  readDirection,
+  sameDirection,
+  type DirectionDraft,
+} from "../../../contracts/project-direction";
+import { ChevronDownIcon, PencilIcon } from "../../ui/icons";
 import { Modal } from "../../ui/modal";
+import { FocusPicker, Objectives, RefineControls, useDirectionEditor } from "./direction-editor";
 
 export const suggestionGoalChanges = new EventTarget();
 const GOAL_COLLAPSED = "pi-gui:goal-collapsed";
@@ -17,13 +23,22 @@ interface GoalRowProps {
   readonly onSuggest?: (source: ProjectSuggestionSource) => void;
 }
 
-function useSuggestionProjectGoal({ api, workspaceId, onSuggest }: GoalRowProps) {
+export function GoalRow(props: GoalRowProps) {
+  return <WorkspaceGoalRow key={props.workspaceId} {...props} />;
+}
+
+function WorkspaceGoalRow({ api, workspaceId, onSuggest }: GoalRowProps) {
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(GOAL_COLLAPSED) === "true";
+    } catch {
+      return false;
+    }
+  });
   const [goal, setGoal] = useState<SuggestionProjectGoal>();
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [editing, setEditing] = useState<SuggestionProjectGoal>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
   useEffect(() => {
     let current = true;
     function refresh() {
@@ -45,79 +60,46 @@ function useSuggestionProjectGoal({ api, workspaceId, onSuggest }: GoalRowProps)
   }, [api, workspaceId]);
 
   function openEditor() {
-    setError("");
-    setDraft(goal?.text ?? "");
-    setEditorOpen(true);
     setBusy(true);
+    setError("");
     api.getSuggestionProjectGoal(workspaceId).then(
       (value) => {
         setGoal(value);
-        setDraft(value.text);
+        setEditing(value);
         setBusy(false);
       },
       () => {
-        setGoal(undefined);
-        setBusy(false);
         setError("Couldn’t read the project direction.");
+        setBusy(false);
       },
     );
   }
 
-  function save(intent?: DiscoveryIntent) {
-    if (!goal || busy) return;
+  function save(draft: DirectionDraft, intent?: DiscoveryIntent) {
+    const base = editing ?? goal;
+    if (!base || busy) return;
     setBusy(true);
     setError("");
-    api.saveSuggestionProjectGoal({ workspaceId, text: draft, revision: goal.revision }).then(
-      (value) => {
-        setGoal(value);
-        setBusy(false);
-        setEditorOpen(false);
-        suggestionGoalChanges.dispatchEvent(new Event("change"));
-        if (intent) onSuggest?.({ kind: "project", intent });
-      },
-      (failure: unknown) => {
-        setBusy(false);
-        setError(
-          failure instanceof Error
-            ? failure.message.replace(/^Error invoking remote method '[^']+': Error: /, "")
-            : "Couldn’t save the project direction.",
-        );
-      },
-    );
+    api
+      .saveSuggestionProjectGoal({ workspaceId, ...readDirection(draft), revision: base.revision })
+      .then(
+        (next) => {
+          setBusy(false);
+          setGoal(next);
+          setEditing(undefined);
+          suggestionGoalChanges.dispatchEvent(new Event("change"));
+          if (intent) onSuggest?.({ kind: "project", intent });
+        },
+        (failure: unknown) => {
+          setBusy(false);
+          setError(
+            failure instanceof Error
+              ? failure.message.replace(/^Error invoking remote method '[^']+': Error: /, "")
+              : "Couldn’t save the project direction.",
+          );
+        },
+      );
   }
-
-  return {
-    goal: goal?.text,
-    openEditor,
-    dialog: editorOpen ? (
-      <ProjectGoalDialog
-        draft={draft}
-        busy={busy}
-        error={error}
-        canSave={Boolean(goal) && draft.trim() !== goal?.text}
-        onChange={setDraft}
-        onClose={() => setEditorOpen(false)}
-        onRefine={(text) => api.refineSuggestionProjectGoal({ workspaceId, text })}
-        canDiscover={Boolean(onSuggest)}
-        onSave={save}
-      />
-    ) : null,
-  };
-}
-
-export function GoalRow(props: GoalRowProps) {
-  return <WorkspaceGoalRow key={props.workspaceId} {...props} />;
-}
-
-function WorkspaceGoalRow(props: GoalRowProps) {
-  const [collapsed, setCollapsed] = useState(() => {
-    try {
-      return localStorage.getItem(GOAL_COLLAPSED) === "true";
-    } catch {
-      return false;
-    }
-  });
-  const { goal, openEditor, dialog } = useSuggestionProjectGoal(props);
   function toggle() {
     setCollapsed(!collapsed);
     try {
@@ -126,19 +108,24 @@ function WorkspaceGoalRow(props: GoalRowProps) {
       // The row still works when storage is unavailable.
     }
   }
+  const summary = goal?.text || (goal?.objectives?.length ? "Project objectives" : "");
   return (
     <div className="thread-goal" data-collapsed={collapsed || undefined}>
       <button
         className="thread-goal__edit"
         type="button"
-        aria-label={goal ? "Edit project direction" : "Set project direction"}
-        title={goal || "Set a direction for Build and Maintain"}
+        disabled={busy}
+        aria-label={summary ? "Edit project direction" : "Set project direction"}
+        title={summary || "Set a direction for Build and Maintain"}
         onClick={openEditor}
       >
         <strong>Direction</strong>
-        {!collapsed && <span className="thread-goal__text">{goal || "Set a direction"}</span>}
+        {!collapsed && <span className="thread-goal__text">{summary || "Set a direction"}</span>}
         <PencilIcon />
       </button>
+      {goal && !collapsed && (
+        <FocusPicker draft={goal} disabled={busy} onChange={(focus) => save({ ...goal, focus })} />
+      )}
       <button
         className="icon-button thread-goal__toggle"
         type="button"
@@ -148,93 +135,68 @@ function WorkspaceGoalRow(props: GoalRowProps) {
       >
         <ChevronDownIcon />
       </button>
-      {dialog}
+      {editing ? (
+        <ProjectGoalDialog
+          initial={editing}
+          busy={busy}
+          error={error}
+          onClose={() => {
+            setEditing(undefined);
+            setError("");
+          }}
+          onRefine={(text) => api.refineSuggestionProjectGoal({ workspaceId, text })}
+          canDiscover={Boolean(onSuggest)}
+          onSave={save}
+        />
+      ) : (
+        error && <span role="alert">{error}</span>
+      )}
     </div>
   );
 }
 
-function ProjectGoalDialog({
-  draft,
+export function ProjectGoalDialog({
+  preview,
+  needsModel = false,
+  initial,
+  saved = initial,
   busy,
   error,
-  canSave,
   canDiscover,
-  onChange,
   onClose,
   onRefine,
   onSave,
 }: {
-  readonly draft: string;
-  readonly busy: boolean;
-  readonly error: string;
-  readonly canSave: boolean;
-  readonly onChange: (text: string) => void;
-  readonly onClose: () => void;
-  readonly onRefine: (text: string) => Promise<string>;
-  readonly canDiscover: boolean;
-  readonly onSave: (intent?: DiscoveryIntent) => void;
+  initial: DirectionDraft;
+  saved?: DirectionDraft;
+  preview?: DirectionDraft;
+  needsModel?: boolean;
+  busy: boolean;
+  error: string;
+  canDiscover: boolean;
+  onClose: () => void;
+  onRefine: (text: string) => Promise<string>;
+  onSave: (draft: DirectionDraft, intent?: DiscoveryIntent) => void;
 }) {
   const titleId = useId();
   const descriptionId = useId();
   const input = useRef<HTMLTextAreaElement>(null);
-  const pendingRefinement = useRef<Promise<string> | undefined>(undefined);
-  const [refining, setRefining] = useState(false);
-  const [previousDraft, setPreviousDraft] = useState<string>();
-  const [refinementError, setRefinementError] = useState("");
-
+  const editor = useDirectionEditor(initial, preview);
+  const { draft, refining } = editor;
+  const disabled = busy || refining;
+  const canSave = editor.ready && !sameDirection(saved, draft);
   useEffect(() => {
-    if (!busy) input.current?.focus();
-  }, [busy]);
-
-  useEffect(
-    () => () => {
-      pendingRefinement.current = undefined;
-    },
-    [],
-  );
-
-  function refine() {
-    if (busy || pendingRefinement.current || !draft.trim()) return;
-    setRefining(true);
-    setRefinementError("");
-    const request = Promise.resolve().then(() => onRefine(draft));
-    pendingRefinement.current = request;
-    request
-      .then((revised) => {
-        if (pendingRefinement.current !== request || revised === draft) return;
-        setPreviousDraft(draft);
-        onChange(revised);
-      })
-      .catch((failure: unknown) => {
-        if (pendingRefinement.current !== request) return;
-        setRefinementError(
-          failure instanceof Error
-            ? failure.message.replace(/^Error invoking remote method '[^']+': Error: /, "")
-            : "Couldn’t refine the project direction.",
-        );
-      })
-      .finally(() => {
-        if (pendingRefinement.current !== request) return;
-        pendingRefinement.current = undefined;
-        setRefining(false);
-        input.current?.focus();
-      });
-  }
-
-  function close() {
-    pendingRefinement.current = undefined;
-    onClose();
-  }
-
+    input.current?.focus();
+  }, []);
   return (
     <Modal
       className="project-goal-dialog"
       describedBy={descriptionId}
       labelledBy={titleId}
-      onDismiss={busy ? undefined : close}
+      onDismiss={busy ? undefined : onClose}
       onSubmit={(event) => {
         event.preventDefault();
-        if (canSave && !busy && !refining) onSave();
+        if (canSave && !disabled) onSave(draft);
       }}
       size="large"
     >
@@ -244,86 +206,65 @@ function ProjectGoalDialog({
             Project direction
           </h2>
           <div className="project-goal-dialog__controls project-goal-dialog__refinement">
-            <button
-              className="button button--ghost"
-              type="button"
-              disabled={busy || refining || !draft.trim()}
-              onClick={refine}
-            >
-              <SparkIcon />
-              {refining ? "Refining…" : "Refine direction"}
-            </button>
-            {previousDraft !== undefined && (
-              <button
-                className="button"
-                type="button"
-                disabled={busy || refining}
-                onClick={() => {
-                  onChange(previousDraft);
-                  setPreviousDraft(undefined);
-                  setRefinementError("");
-                  input.current?.focus();
-                }}
-              >
-                Undo
-              </button>
-            )}
+            <RefineControls editor={editor} disabled={disabled || needsModel} request={onRefine} />
           </div>
         </div>
         <p className="extension-dialog__body" id={descriptionId}>
-          Saving alone keeps the current suggestion. Build or Maintain gets a new one without
-          changing files.
+          {draft.objectives?.length
+            ? "Build and Maintain use the overall direction and your focus. Refine sees all objectives."
+            : "Write freely. Refine separates distinct ideas into objectives you can focus on."}
+          {canDiscover && " Saving alone keeps the current suggestion."}
         </p>
       </header>
-      <textarea
-        aria-label="Project direction"
-        className="extension-dialog__editor project-goal-dialog__input"
-        placeholder="What should this project become?"
-        value={draft}
-        disabled={busy}
-        readOnly={refining}
-        onChange={(event) => {
-          setPreviousDraft(undefined);
-          setRefinementError("");
-          onChange(event.target.value);
-        }}
-        ref={input}
-      />
-      {refinementError || error ? (
-        <p className="settings-warning" role="alert">
-          {refinementError || error}
+      <div className="direction-body" data-organized={Boolean(draft.objectives?.length)}>
+        <textarea
+          aria-label="Project direction"
+          className="extension-dialog__editor project-goal-dialog__input"
+          placeholder="What should this project become?"
+          value={draft.text}
+          disabled={busy}
+          readOnly={refining}
+          onChange={(event) => editor.edit({ ...draft, text: event.target.value })}
+          ref={input}
+        />
+        <Objectives editor={editor} disabled={disabled} />
+      </div>
+      {editor.thoughts.trim() && (
+        <p className="extension-dialog__body" role="status">
+          Refine these thoughts or add them as one objective before saving.
         </p>
-      ) : null}
+      )}
+      {(editor.error || error) && (
+        <p className="settings-warning" role="alert">
+          {editor.error || error}
+        </p>
+      )}
       <div className="extension-dialog__actions">
-        {canDiscover && canSave && Boolean(draft.trim()) && (
+        {canDiscover && canSave && editor.hasContent && (
           <div className="project-goal-dialog__controls">
             <button
               className="button"
               type="button"
-              disabled={busy || refining}
-              onClick={() => onSave("next-step")}
+              disabled={disabled}
+              onClick={() => onSave(draft, "next-step")}
             >
               Save &amp; Build
             </button>
             <button
               className="button"
               type="button"
-              disabled={busy || refining}
-              onClick={() => onSave("maintain")}
+              disabled={disabled}
+              onClick={() => onSave(draft, "maintain")}
             >
               Save &amp; Maintain
             </button>
           </div>
         )}
         <div className="project-goal-dialog__controls project-goal-dialog__save">
-          <button className="button" type="button" disabled={busy} onClick={close}>
+          <button className="button" type="button" disabled={busy} onClick={onClose}>
             Cancel
           </button>
-          <button
-            className="button button--primary"
-            type="submit"
-            disabled={busy || refining || !canSave}
-          >
+          <button className="button button--primary" type="submit" disabled={disabled || !canSave}>
             Save direction
           </button>
         </div>

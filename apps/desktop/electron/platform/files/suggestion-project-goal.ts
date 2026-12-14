@@ -1,3 +1,8 @@
+import {
+  readDirection,
+  sameDirection,
+  type DirectionDraft,
+} from "../../../contracts/project-direction";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, realpath } from "node:fs/promises";
 import { join } from "node:path";
@@ -21,7 +26,7 @@ async function readGoal(filePath: string): Promise<SuggestionProjectGoal> {
     if (isMissingFileError(error)) content = "";
     else throw error;
   }
-  let text = "";
+  let draft: DirectionDraft = { text: "" };
   if (content) {
     const parsed: unknown = JSON.parse(content);
     if (
@@ -31,9 +36,9 @@ async function readGoal(filePath: string): Promise<SuggestionProjectGoal> {
       typeof parsed.text !== "string"
     )
       throw new Error("Saved project direction is invalid.");
-    text = parsed.text;
+    draft = readDirection({ ...parsed, text: parsed.text });
   }
-  return { text, revision: createHash("sha256").update(content).digest("hex") };
+  return { ...draft, revision: createHash("sha256").update(content).digest("hex") };
 }
 
 export async function readSuggestionProjectGoal(dataDir: string, workspacePath: string) {
@@ -43,10 +48,10 @@ export async function readSuggestionProjectGoal(dataDir: string, workspacePath: 
 export async function saveSuggestionProjectGoal(
   dataDir: string,
   workspacePath: string,
-  text: string,
-  revision: string,
+  input: SuggestionProjectGoal,
 ): Promise<SuggestionProjectGoal> {
-  const goal = text.replace(/\s+/g, " ").trim();
+  const { revision } = input;
+  const goal = readDirection({ ...input, text: input.text.trim() });
   const filePath = await goalPath(dataDir, workspacePath);
   if (pendingSaves.has(filePath)) throw new Error("A project direction save is in progress.");
   pendingSaves.add(filePath);
@@ -57,9 +62,9 @@ export async function saveSuggestionProjectGoal(
         "Project direction changed. Close and reopen the editor to load the latest direction.",
       );
     }
-    if (goal === current.text) return current;
+    if (sameDirection(goal, current)) return current;
     await mkdir(join(dataDir, "project-directions"), { recursive: true });
-    await writeFileAtomic(filePath, JSON.stringify({ text: goal }), {
+    await writeFileAtomic(filePath, JSON.stringify(goal), {
       beforeReplace: async () => {
         if ((await readGoal(filePath)).revision !== revision) {
           throw new Error(
