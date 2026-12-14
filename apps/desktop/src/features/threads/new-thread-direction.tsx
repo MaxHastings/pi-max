@@ -106,7 +106,7 @@ export function NewThreadDirection({
           }
         />
       )}
-      {draft.objectives?.length ? (
+      {draft.objectives?.length || draft.completed?.length ? (
         <div className="new-thread__summary">
           <button
             className="new-thread__edit"
@@ -118,14 +118,16 @@ export function NewThreadDirection({
             <span>{draft.text || "Project direction"}</span>
             <PencilIcon />
           </button>
-          <label className="new-thread__focus">
-            <span>Current focus</span>
-            <FocusPicker
-              draft={draft}
-              disabled={busy}
-              onChange={(focus) => save({ ...draft, focus })}
-            />
-          </label>
+          {Boolean(draft.objectives?.length) && (
+            <label className="new-thread__focus">
+              <span>Current focus</span>
+              <FocusPicker
+                draft={draft}
+                disabled={busy}
+                onChange={(focus) => save({ ...draft, focus })}
+              />
+            </label>
+          )}
         </div>
       ) : (
         <div className="new-thread__entry">
@@ -200,7 +202,7 @@ export function NewThreadDirection({
             Ask Pi a question
           </button>
         )}
-        {!draft.objectives?.length && (
+        {!draft.objectives?.length && !draft.completed?.length && (
           <button
             className="button button--ghost new-thread__direction-save"
             type="button"

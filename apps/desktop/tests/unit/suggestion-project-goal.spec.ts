@@ -1,5 +1,7 @@
 import {
   mergeRefinement,
+  refinementInput,
+  isRefinementUpdate,
   directionContext,
   readDirection,
 } from "../../contracts/project-direction";
@@ -69,4 +71,40 @@ test("changing only the focus invalidates an old editor revision", async () => {
     "Project direction changed",
   );
   expect(await readSuggestionProjectGoal(profile, project)).toEqual(focused);
+});
+
+test("only a person can drop or finish an objective, and completed work stays out of discovery", () => {
+  const initial = { text: "An editor", completed: ["History"] };
+  const draft = mergeRefinement(
+    initial,
+    JSON.stringify({
+      direction: initial.text,
+      objectives: [
+        { id: 0, text: "Search" },
+        { id: 1, text: "Tabs" },
+      ],
+    }),
+  );
+  expect(draft).toEqual({ ...initial, objectives: ["Search", "Tabs"] });
+  const request = (remove: unknown) =>
+    JSON.stringify({ direction: initial.text, objectives: [], remove });
+  expect(mergeRefinement(draft, request([1]))).toEqual({ ...draft, suggestedRemovals: [1] });
+  for (const invalid of [[2], [0, 0], [-1], ["1"], null, []])
+    expect(() => mergeRefinement(draft, request(invalid))).toThrow();
+  expect(
+    mergeRefinement(
+      draft,
+      JSON.stringify({ direction: draft.text, objectives: [{ id: 2, text: "Theme" }] }),
+    ).objectives,
+  ).toEqual(["Search", "Tabs", "Theme"]);
+  expect(
+    mergeRefinement(draft, JSON.stringify({ direction: draft.text, remove: [0] }))
+      .suggestedRemovals,
+  ).toEqual([0]);
+  const input = refinementInput(draft, "replace tabs");
+  expect(isRefinementUpdate(input)).toBe(true);
+  expect(isRefinementUpdate('{"direction":"rough idea"}')).toBe(false);
+  expect(input).not.toContain("History");
+  expect(directionContext(draft)).not.toContain("History");
+  expect(() => readDirection({ ...draft, completed: [false] })).toThrow();
 });

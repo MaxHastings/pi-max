@@ -184,6 +184,7 @@ export function ProjectGoalDialog({
   const editor = useDirectionEditor(initial, preview);
   const { draft, refining } = editor;
   const disabled = busy || refining;
+  const organized = Boolean(draft.objectives?.length || draft.completed?.length || editor.thoughts);
   const canSave = editor.ready && !sameDirection(saved, draft);
   useEffect(() => {
     input.current?.focus();
@@ -206,17 +207,23 @@ export function ProjectGoalDialog({
             Project direction
           </h2>
           <div className="project-goal-dialog__controls project-goal-dialog__refinement">
-            <RefineControls editor={editor} disabled={disabled || needsModel} request={onRefine} />
+            {!organized && (
+              <RefineControls
+                editor={editor}
+                disabled={disabled || needsModel}
+                request={onRefine}
+              />
+            )}
           </div>
         </div>
         <p className="extension-dialog__body" id={descriptionId}>
           {draft.objectives?.length
-            ? "Build and Maintain use the overall direction and your focus. Refine sees all objectives."
+            ? "Build and Maintain use the overall direction and your focus. Refine sees your active objectives."
             : "Write freely. Refine separates distinct ideas into objectives you can focus on."}
           {canDiscover && " Saving alone keeps the current suggestion."}
         </p>
       </header>
-      <div className="direction-body" data-organized={Boolean(draft.objectives?.length)}>
+      <div className="direction-body" data-organized={organized}>
         <textarea
           aria-label="Project direction"
           className="extension-dialog__editor project-goal-dialog__input"
@@ -227,11 +234,16 @@ export function ProjectGoalDialog({
           onChange={(event) => editor.edit({ ...draft, text: event.target.value })}
           ref={input}
         />
-        <Objectives editor={editor} disabled={disabled} />
+        <Objectives
+          editor={editor}
+          disabled={disabled}
+          request={onRefine}
+          needsModel={needsModel}
+        />
       </div>
       {editor.thoughts.trim() && (
         <p className="extension-dialog__body" role="status">
-          Refine these thoughts or add them as one objective before saving.
+          Refine or clear your thoughts before saving.
         </p>
       )}
       {(editor.error || error) && (

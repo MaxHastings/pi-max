@@ -2020,11 +2020,13 @@ test("refine, focus, reopen and switch objectives without losing other ideas", a
 
 test("a new thread opens multiple ideas in a reversible editor and keeps the home compact", async ({}, info) => {
   const rough = "Make a writing app. Save locally and add dark mode.";
-  const { server, launch } = await setup(() => ({
-    text: JSON.stringify({
-      direction: "Make a writing app.",
-      objectives: [{ text: "Save locally" }, { text: "Dark mode" }],
-    }),
+  const { server, launch } = await setup((request) => ({
+    text: requestText(request).includes("forget dark mode")
+      ? JSON.stringify({ direction: "Make a writing app.", objectives: [], remove: [1] })
+      : JSON.stringify({
+          direction: "Make a writing app.",
+          objectives: [{ text: "Save locally" }, { text: "Dark mode" }],
+        }),
   }));
   const app = await launch();
   try {
@@ -2041,6 +2043,12 @@ test("a new thread opens multiple ideas in a reversible editor and keeps the hom
     await expect(field).toHaveValue(rough);
     await page.getByRole("button", { name: "Refine direction" }).click();
     await modal.getByLabel("Focus on objective 2").check();
+    await modal.getByLabel("New thoughts").fill("forget dark mode");
+    await modal.getByRole("button", { name: "Refine direction" }).click();
+    await expect(modal.getByText("Remove?", { exact: true })).toBeVisible();
+    await expect(modal.getByRole("button", { name: "Save direction" })).toBeDisabled();
+    await modal.getByRole("button", { name: "Keep", exact: true }).click();
+    await expect(modal.getByLabel("Focus on objective 2")).toBeChecked();
     await modal.getByLabel("Remove objective 1").click();
     await expect(modal.getByLabel("Focus on objective 1")).toBeChecked();
     await modal.getByRole("button", { name: "Undo" }).click();
@@ -2051,7 +2059,7 @@ test("a new thread opens multiple ideas in a reversible editor and keeps the hom
     await expect(page.getByRole("textbox")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Save direction" })).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("home.png"), scale: "css" });
-    expect(server.requests).toHaveLength(2);
+    expect(server.requests).toHaveLength(3);
   } finally {
     await app.close();
     await server.close();

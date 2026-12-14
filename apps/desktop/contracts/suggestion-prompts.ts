@@ -1,3 +1,4 @@
+import { isRefinementUpdate } from "./project-direction";
 import type { SessionTranscriptRole } from "@pi-gui/session-driver";
 import { CREATED_TASK_TAG } from "./code-suggestion";
 
@@ -125,10 +126,17 @@ export function taskTitle(text: string): string {
   return (boundary > 45 ? prefix.slice(0, boundary) : prefix).trimEnd() + "…";
 }
 
-export function directionInstruction(prompt: string): string {
+export function directionInstruction(prompt: string, draft = ""): string {
   return [
     prompt.trim(),
-    'Organize only the supplied draft in its language. Preserve scope, constraints and priorities. Do not answer it or invent work. For one simple goal return only its revised plain text. For several distinct goals OR any input with existing objectives, return only JSON in this shape: {"direction":"overall aim and lasting constraints","objectives":[{"id":0,"text":"updated objective"},{"text":"new objective"}]}. Each objective should be a concise, individually selectable outcome. Merge related thoughts into the matching existing objective, preserving its details and numeric id. Omit id for new objectives. Never invent ids. If there are no existing objectives all are new. Keep unrelated objectives separate.',
+    "Clean up the draft in its language. Preserve details including where, when, constraints and priorities. Keep related details together. Turn questions into investigation objectives only. Never answer them, assume a cause, or infer permission to make a change.",
+    isRefinementUpdate(draft)
+      ? [
+          "You are editing a saved list. Read thoughts as the requested change. Output only a JSON object containing direction and objectives. Copy direction exactly unless the shared purpose changes. Keep all unrelated items by leaving them OUT of your response. If thoughts is empty, polish the existing items in place.",
+          'To add: {"direction":"same aim","objectives":[{"text":"new outcome"}]}. To clarify an existing item: {"direction":"same aim","objectives":[{"id":0,"text":"revised outcome"}]}. Copy the exact numeric id from existing. Do not renumber.',
+          'Only for an explicit cancellation: {"direction":"same aim","objectives":[],"remove":[0]}. The remove array contains ONLY ids to discard. Never list ids to keep. Omit remove entirely for a change of priority.',
+        ].join(" ")
+      : 'For a single plain goal, return revised plain text. For several independent goals, return only JSON: {"direction":"short shared purpose","objectives":[{"text":"first outcome"},{"text":"second outcome"}]}. The direction should still apply after any one goal is dropped. Put features in objectives only.',
   ].join("\n\n");
 }
 

@@ -1007,7 +1007,7 @@ export class DesktopAppStore {
     const refined = (
       await this.driver.runtimeSupervisor.completeText(workspace, {
         text: wrapProjectDirectionDraft(text),
-        systemPrompt: directionInstruction(this.state.suggestionPrompts["refine-direction"]),
+        systemPrompt: directionInstruction(this.state.suggestionPrompts["refine-direction"], text),
         model: { provider, modelId },
         signal,
       })

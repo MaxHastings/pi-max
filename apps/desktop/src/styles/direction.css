@@ -104,3 +104,22 @@
   width: 15px;
   height: 15px;
 }
+
+.direction-objectives summary {
+  cursor: pointer;
+  color: var(--muted-strong);
+  font-size: 13px;
+  margin: 6px 0;
+}
+.direction-objectives__heading span,
+.direction-evidence {
+  overflow-wrap: anywhere;
+}
+.direction-evidence {
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-muted);
+}
+.direction-evidence p {
+  margin: 8px 0;
+}
