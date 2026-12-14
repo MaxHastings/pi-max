@@ -1,3 +1,4 @@
+import { useFieldDictation } from "../conversation/field-dictation";
 import { useId, useState } from "react";
 import {
   mergeRefinement,
@@ -11,6 +12,7 @@ export function useDirectionEditor(
   initial: DirectionDraft = { text: "" },
   preview?: DirectionDraft,
 ) {
+  const voice = useFieldDictation();
   const [draft, setDraft] = useState<DirectionDraft>(() => readDirection(preview ?? initial));
   const [thoughts, setThoughts] = useState("");
   const [previous, setPrevious] = useState<{ draft: DirectionDraft; thoughts: string } | undefined>(
@@ -99,7 +101,10 @@ export function useDirectionEditor(
     reset,
     refine,
     refining,
-    error,
+    error: voice.error || error,
+    voice,
+    directionMic: (disabled: boolean) =>
+      voice.button("project direction", draft.text, (text) => edit({ ...draft, text }), disabled),
     remove,
     reopen,
     selectFocus: (focus?: number) => setDraft({ ...draft, focus }),
@@ -257,10 +262,16 @@ export function Objectives({
             rows={1}
             aria-label={`Objective ${index + 1}`}
             placeholder="What would you like to achieve?"
-            value={item}
+            value={editor.voice.value(`objective ${index + 1}`, item)}
             disabled={disabled}
             onChange={(e) => updateItem(index, e.target.value)}
           />
+          {editor.voice.button(
+            `objective ${index + 1}`,
+            item,
+            (text) => updateItem(index, text),
+            disabled,
+          )}
           <button
             type="button"
             className="icon-button"
@@ -289,9 +300,10 @@ export function Objectives({
           rows={2}
           placeholder="What’s on your mind? Refine to add new ideas."
           disabled={disabled}
-          value={thoughts}
+          value={editor.voice.value("new thoughts", thoughts)}
           onChange={(e) => updateThoughts(e.target.value)}
         />
+        {editor.voice.button("new thoughts", thoughts, updateThoughts, disabled)}
         <RefineControls editor={editor} disabled={disabled || needsModel} request={request} />
       </div>
       {Boolean(draft.completed?.length) && (

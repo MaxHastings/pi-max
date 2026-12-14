@@ -114,3 +114,8 @@
 .direction-objectives__heading span {
   overflow-wrap: anywhere;
 }
+
+.field-dictation-status {
+  font-size: 12px;
+  color: var(--muted-strong);
+}

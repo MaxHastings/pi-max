@@ -8,7 +8,7 @@ const quiet = Array<number>(BAR_COUNT).fill(0);
 export function useDictation(
   draft: string,
   writeDraft: (draft: string) => void,
-  sendDraft: (draft: string) => void,
+  sendDraft?: (draft: string) => void,
 ) {
   const api = window.piApp;
   const [available, setAvailable] = useState(false);
@@ -39,7 +39,7 @@ export function useDictation(
         active.current = undefined;
         const finalDraft = withTranscript(draft, run.transcript);
         if (finalDraft !== draft) writeDraft(finalDraft);
-        if (run.finish === "send" && finalDraft.trim()) sendDraft(finalDraft);
+        if (run.finish === "send" && finalDraft.trim()) sendDraft?.(finalDraft);
         setTranscript("");
         setPhase(null);
         break;

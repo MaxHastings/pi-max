@@ -59,7 +59,7 @@ export function NewThreadDirection({
     };
   }, [api, reload, workspaceId]);
 
-  const busy = saving || starting || refining;
+  const busy = saving || starting || refining || editor.voice.active;
   const dirty = direction && !sameDirection(draft, direction);
   const canStart = Boolean(direction && !busy && !needsModel && editor.ready);
 
@@ -134,12 +134,13 @@ export function NewThreadDirection({
           <textarea
             aria-label="Project direction"
             rows={2}
-            value={draft.text}
+            value={editor.voice.value("project direction", draft.text)}
             onChange={(event) => editor.edit({ ...draft, text: event.target.value })}
             placeholder="Describe the direction or drop a few ideas here…"
             disabled={!direction || busy}
           />
           <div className="new-thread__direction-heading">
+            {editor.directionMic(!direction || busy)}
             {editor.hasContent && (
               <RefineControls
                 editor={editor}
@@ -196,7 +197,7 @@ export function NewThreadDirection({
           <button
             type="button"
             className="button button--ghost new-thread__ask"
-            disabled={starting}
+            disabled={starting || editor.voice.active}
             onClick={onAsk}
           >
             Ask Pi a question

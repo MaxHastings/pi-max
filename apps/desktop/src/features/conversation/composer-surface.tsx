@@ -20,6 +20,7 @@ import { ExtensionDock, type ExtensionDockModel } from "../extensions/extension-
 import {
   CloseIcon,
   StopSquareIcon,
+  MicrophoneIcon,
   ExtensionIcon,
   FileIcon,
   ModelIcon,
@@ -461,24 +462,6 @@ export function ComposerSurface({
         </div>
       </div>
     </div>
-  );
-}
-
-function MicrophoneIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      width="16"
-      height="16"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinecap="round"
-    >
-      <rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5" />
-      <path d="M3 7.5v.5a5 5 0 0 0 10 0v-.5M8 13v2" />
-    </svg>
   );
 }
 

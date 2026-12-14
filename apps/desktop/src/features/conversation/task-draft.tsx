@@ -1,3 +1,4 @@
+import { useFieldDictation } from "./field-dictation";
 import { useEffect, useId, useRef, useState } from "react";
 
 import {
@@ -127,7 +128,16 @@ export function TaskDraft({
   const tooLong = draft.length > limit;
   const preparing = awaitingTask && !error;
   const refining = preparing || busy === "refine";
+  const voice = useFieldDictation();
+  function editTask(text: string) {
+    revision.current++;
+    setBusy(undefined);
+    setPrevious(undefined);
+    setDraft(text);
+    setError("");
+  }
   const canSubmit =
+    !voice.active &&
     !awaitingTask &&
     !refining &&
     !!draft.trim() &&
@@ -206,16 +216,10 @@ export function TaskDraft({
               ? "What went wrong? Describe what you expected instead."
               : "What do you want Pi to do?"
         }
-        value={draft}
+        value={voice.value("task", draft)}
         maxLength={limit}
-        readOnly={loading || busy === "start" || awaitingTask}
-        onChange={(event) => {
-          revision.current++;
-          setBusy(undefined);
-          setPrevious(undefined);
-          setDraft(event.currentTarget.value);
-          setError("");
-        }}
+        readOnly={voice.active || loading || busy === "start" || awaitingTask}
+        onChange={(event) => editTask(event.currentTarget.value)}
       />
       {loading && (
         <p className="task-draft__body" role="status">
@@ -265,12 +269,13 @@ export function TaskDraft({
         </div>
       )}
       {tooLong && <p role="alert">Shorten this task to {limit} characters before starting.</p>}
-      {(referenceError || error) && (
+      {(voice.error || referenceError || error) && (
         <p className="settings-warning" role="alert">
-          {referenceError || error}
+          {voice.error || referenceError || error}
         </p>
       )}
       <div className="task-draft__actions">
+        {!awaitingTask && voice.button("task", draft, editTask, loading || !!busy)}
         {awaitingTask ? (
           <>
             {error && !oversized && (
@@ -312,7 +317,7 @@ export function TaskDraft({
           <button
             type="button"
             className="button"
-            disabled={!!busy}
+            disabled={!!busy || voice.active}
             onClick={() => {
               setDraft(previous);
               setPrevious(undefined);

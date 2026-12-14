@@ -183,7 +183,7 @@ export function ProjectGoalDialog({
   const input = useRef<HTMLTextAreaElement>(null);
   const editor = useDirectionEditor(initial, preview);
   const { draft, refining } = editor;
-  const disabled = busy || refining;
+  const disabled = busy || refining || editor.voice.active;
   const organized = Boolean(draft.objectives?.length || draft.completed?.length || editor.thoughts);
   const canSave = editor.ready && !sameDirection(saved, draft);
   useEffect(() => {
@@ -207,6 +207,7 @@ export function ProjectGoalDialog({
             Project direction
           </h2>
           <div className="project-goal-dialog__controls project-goal-dialog__refinement">
+            {editor.directionMic(disabled)}
             {!organized && (
               <RefineControls
                 editor={editor}
@@ -228,9 +229,9 @@ export function ProjectGoalDialog({
           aria-label="Project direction"
           className="extension-dialog__editor project-goal-dialog__input"
           placeholder="What should this project become?"
-          value={draft.text}
+          value={editor.voice.value("project direction", draft.text)}
           disabled={busy}
-          readOnly={refining}
+          readOnly={refining || editor.voice.active}
           onChange={(event) => editor.edit({ ...draft, text: event.target.value })}
           ref={input}
         />

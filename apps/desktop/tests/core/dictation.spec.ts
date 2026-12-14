@@ -8,6 +8,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
   openNewThread,
+  openNewThreadSurface,
   seedAgentDir,
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
@@ -92,6 +93,45 @@ test("dictation shortcuts keep the draft or send the final text exactly once", a
     });
     test.skip(!fixture, "Apple Speech requires macOS 26 or later.");
 
+    await openNewThreadSurface(window);
+    const button = (name: string) => window.getByRole("button", { name, exact: true });
+    const home = window.getByLabel("Project direction", { exact: true });
+    await home.fill("Please");
+    await button("Dictate project direction").click();
+    await expect(home).toHaveValue("Please check the");
+    await expect(button("Build")).toBeDisabled();
+    await button("Stop dictation").click();
+    await expect(home).toHaveValue("Please check the mesh file.");
+    await button("Expand project direction").click();
+    const modal = window.getByRole("dialog", { name: "Project direction" });
+    const goal = modal.getByLabel("Project direction", { exact: true });
+    await modal.getByRole("button", { name: "Dictate project direction" }).click();
+    await expect(goal).toHaveValue("Please check the mesh file. check the");
+    await button("Cancel dictation").click();
+    await expect(goal).toHaveValue("Please check the mesh file.");
+    await button("Add objective").click();
+    await button("Dictate objective 1").click();
+    await expect(modal.getByLabel("Objective 1", { exact: true })).toHaveValue("check the");
+    await button("Stop dictation").click();
+    await expect(modal.getByLabel("Objective 1", { exact: true })).toHaveValue(
+      "check the mesh file.",
+    );
+    await button("Dictate new thoughts").click();
+    await expect(modal.getByLabel("New thoughts", { exact: true })).toHaveValue("check the");
+    await expect(modal.getByRole("button", { name: "Save direction" })).toBeDisabled();
+    await button("Stop dictation").click();
+    await expect(modal.getByLabel("New thoughts", { exact: true })).toHaveValue(
+      "check the mesh file.",
+    );
+    await button("Cancel").click();
+    await home.fill("");
+    await button("Create task").click();
+    await button("Dictate task").click();
+    await expect(window.getByLabel("Task", { exact: true })).toHaveValue("check the");
+    await button("Stop dictation").click();
+    await expect(window.getByLabel("Task", { exact: true })).toHaveValue("check the mesh file.");
+    await button("Cancel").click();
+    expect(server.requests).toHaveLength(0);
     await openNewThread(window);
     const prompt = window.getByTestId("new-thread-composer");
     await expect(window.getByRole("button", { name: "Start dictation" })).toBeVisible();
