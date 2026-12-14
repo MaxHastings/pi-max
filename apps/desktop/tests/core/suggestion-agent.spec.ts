@@ -1952,11 +1952,11 @@ test("refine, focus, reopen and switch objectives without losing other ideas", a
     await createNamedThread(page, "Writing");
     await page.getByRole("button", { name: "Set project direction" }).click();
     const dialog = () => page.getByRole("dialog", { name: "Project direction" });
-    const refine = () => dialog().getByRole("button", { name: "Refine direction" }).click();
+    const refine = () => dialog().getByRole("button", { name: "Refine thoughts" }).click();
     await dialog()
       .getByLabel("Project direction", { exact: true })
       .fill("An editor for writers. Save drafts, and give me a quiet reading mode.");
-    await refine();
+    await dialog().getByRole("button", { name: "Refine direction" }).click();
     await dialog().getByLabel("Focus on objective 2").check();
     await dialog().getByLabel("New thoughts", { exact: true }).fill(notes);
     await refine();
@@ -2101,9 +2101,50 @@ test("a long direction keeps the current focus and new thoughts in reach on reop
     await expect(selected).toBeChecked();
     await expect(selected).toBeInViewport({ ratio: 1 });
     await expect(modal.getByLabel("New thoughts", { exact: true })).toBeInViewport({ ratio: 1 });
-    await expect(modal.getByRole("button", { name: "Refine direction" })).toBeInViewport({
+    await expect(modal.getByRole("button", { name: "Refine thoughts" })).toBeInViewport({
       ratio: 1,
     });
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("Add objective lets the first thought be refined or kept as written", async ({}, info) => {
+  const aim = "Prepare the game for a full release.";
+  const note = "rendering pipelines are bloated and dont work together";
+  const refined = "Simplify and align the rendering pipelines.";
+  const { server, launch } = await setup(() => ({ text: refined }));
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByLabel("Project direction", { exact: true }).fill(aim);
+    await page.getByRole("button", { name: "Expand project direction" }).click();
+    const modal = page.getByRole("dialog", { name: "Project direction" });
+    const button = (name: string) => modal.getByRole("button", { name, exact: true });
+    const thoughts = modal.getByLabel("New thoughts", { exact: true });
+    const first = modal.getByLabel("Objective 1", { exact: true });
+    await button("Add objective").click();
+    await expect(thoughts).toBeFocused();
+    await thoughts.fill(note);
+    await expect(modal.getByRole("button", { name: /^Refine/ })).toBeEnabled();
+    await expect(first).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("first-thought.png"), scale: "css" });
+    await button("Refine thoughts").click();
+    await expect(first).toHaveValue(refined);
+    expect(requestText(server.requests[0]!)).toContain(note);
+    expect(requestText(server.requests[0]!)).not.toContain(aim);
+    await expect(modal.getByLabel("Project direction", { exact: true })).toHaveValue(aim);
+    await button("Undo").click();
+    await expect(thoughts).toHaveValue(note);
+    await button("Add as written").click();
+    await expect(first).toHaveValue(note);
+    await button("Save direction").click();
+    await page.getByRole("button", { name: "Edit project direction" }).click();
+    await expect(first).toHaveValue(note);
+    await expect(modal.getByLabel("Objective 2", { exact: true })).toHaveCount(0);
+    expect(server.requests).toHaveLength(1);
   } finally {
     await app.close();
     await server.close();

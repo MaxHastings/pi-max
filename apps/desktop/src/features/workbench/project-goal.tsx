@@ -182,9 +182,8 @@ export function ProjectGoalDialog({
   const descriptionId = useId();
   const input = useRef<HTMLTextAreaElement>(null);
   const editor = useDirectionEditor(initial, preview);
-  const { draft, refining } = editor;
+  const { draft, refining, organized } = editor;
   const disabled = busy || refining || editor.voice.active;
-  const organized = Boolean(draft.objectives?.length || draft.completed?.length || editor.thoughts);
   const canSave = editor.ready && !sameDirection(saved, draft);
   useEffect(() => {
     input.current?.focus();
@@ -211,7 +210,8 @@ export function ProjectGoalDialog({
             {!organized && (
               <RefineControls
                 editor={editor}
-                disabled={disabled || needsModel}
+                disabled={disabled}
+                needsModel={needsModel}
                 request={onRefine}
               />
             )}
@@ -219,7 +219,7 @@ export function ProjectGoalDialog({
         </div>
         <p className="extension-dialog__body" id={descriptionId}>
           {organized
-            ? "Edit objectives directly. Refine turns new thoughts into additional objectives."
+            ? "Refine new thoughts into objectives or add one in your own words."
             : "Write freely. Refine separates distinct ideas into objectives you can focus on."}
           {canDiscover && " Saving alone keeps the current suggestion."}
         </p>
@@ -242,9 +242,9 @@ export function ProjectGoalDialog({
           needsModel={needsModel}
         />
       </div>
-      {editor.thoughts.trim() && (
+      {!editor.valid && (
         <p className="extension-dialog__body" role="status">
-          Refine or clear your thoughts before saving.
+          Fill in the empty objective or remove it with ×.
         </p>
       )}
       {(editor.error || error) && (

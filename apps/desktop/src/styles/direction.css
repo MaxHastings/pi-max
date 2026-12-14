@@ -53,6 +53,9 @@
   align-content: start;
   gap: 8px;
 }
+.direction-list:empty {
+  display: none;
+}
 .direction-objectives__heading,
 .direction-objectives__heading label,
 .direction-objective,
@@ -108,9 +111,11 @@
 }
 .direction-thoughts {
   flex: none;
+  flex-wrap: wrap;
   background: var(--surface-muted);
 }
 .direction-thoughts textarea {
+  flex-basis: 180px;
   min-height: 48px;
   max-height: 16vh;
 }

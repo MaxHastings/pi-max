@@ -14,7 +14,12 @@ export function useDirectionEditor(
 ) {
   const voice = useFieldDictation();
   const [draft, setDraft] = useState<DirectionDraft>(() => readDirection(preview ?? initial));
-  const [thoughts, setThoughts] = useState("");
+  // Opening the first input is UI state. Only real objectives belong in the draft.
+  const [newThoughts, setThoughts] = useState<string>();
+  const thoughts = newThoughts ?? "";
+  const organized = Boolean(
+    draft.objectives?.length || draft.completed?.length || newThoughts !== undefined,
+  );
   const [previous, setPrevious] = useState<{ draft: DirectionDraft; thoughts: string } | undefined>(
     preview ? { draft: readDirection(initial), thoughts: "" } : undefined,
   );
@@ -23,7 +28,7 @@ export function useDirectionEditor(
 
   function reset(next: DirectionDraft) {
     setDraft(readDirection(next));
-    setThoughts("");
+    setThoughts(undefined);
     setPrevious(undefined);
     setError("");
   }
@@ -31,6 +36,22 @@ export function useDirectionEditor(
     setDraft(next);
     setPrevious(undefined);
     setError("");
+  }
+  function accept(next: DirectionDraft) {
+    setPrevious({ draft, thoughts });
+    setDraft(next);
+    setThoughts(undefined);
+    setError("");
+  }
+  function addAsWritten() {
+    const text = thoughts.trim();
+    if (!text) return;
+    const objectives = draft.objectives ?? [];
+    if (objectives.includes(text)) {
+      setError("This objective is already in the list.");
+      return;
+    }
+    accept({ ...draft, objectives: [...objectives, text] });
   }
   function refine(
     request: (text: string) => Promise<string>,
@@ -51,9 +72,7 @@ export function useDirectionEditor(
           onOrganized(next);
           return;
         }
-        setPrevious({ draft, thoughts });
-        setDraft(next);
-        setThoughts("");
+        accept(next);
       })
       .catch((failure: unknown) => {
         setRefining(false);
@@ -92,7 +111,7 @@ export function useDirectionEditor(
   function undo() {
     if (!previous) return;
     edit(previous.draft);
-    setThoughts(previous.thoughts);
+    setThoughts(previous.thoughts || undefined);
   }
   const valid = !draft.objectives?.some((item) => !item.trim());
   return {
@@ -110,6 +129,8 @@ export function useDirectionEditor(
     selectFocus: (focus?: number) => setDraft({ ...draft, focus }),
     previous,
     undo,
+    organized,
+    addAsWritten,
     thoughts,
     setThoughts,
     valid,
@@ -125,11 +146,13 @@ export function RefineControls({
   disabled,
   request,
   onOrganized,
+  needsModel = false,
 }: {
   editor: Editor;
   disabled: boolean;
   request: (text: string) => Promise<string>;
   onOrganized?: (next: DirectionDraft) => void;
+  needsModel?: boolean;
 }) {
   return (
     <>
@@ -148,15 +171,14 @@ export function RefineControls({
         type="button"
         disabled={
           disabled ||
+          needsModel ||
           !editor.valid ||
-          (!editor.thoughts.trim() &&
-            (!editor.hasContent ||
-              Boolean(editor.draft.objectives?.length || editor.draft.completed?.length)))
+          (editor.organized ? !editor.thoughts.trim() : !editor.hasContent)
         }
         onClick={() => editor.refine(request, onOrganized)}
       >
         <SparkIcon />
-        {editor.refining ? "Refining…" : "Refine direction"}
+        {editor.refining ? "Refining…" : editor.organized ? "Refine thoughts" : "Refine direction"}
       </button>
     </>
   );
@@ -226,12 +248,12 @@ export function Objectives({
     count.current = items.length;
   }, [items.length]);
 
-  if (!items.length && !thoughts && !draft.completed?.length)
+  if (!editor.organized)
     return (
       <button
         type="button"
         className="button button--ghost direction-add"
-        onClick={() => edit({ ...draft, objectives: [""] })}
+        onClick={() => setThoughts("")}
         disabled={disabled}
       >
         <PlusIcon />
@@ -327,15 +349,42 @@ export function Objectives({
       </div>
       <div className="direction-thoughts">
         <textarea
+          autoFocus={!items.length && !draft.completed?.length}
           aria-label="New thoughts"
           rows={2}
-          placeholder="What’s on your mind? Refine to add new ideas."
+          placeholder="Type or dictate an idea…"
           disabled={disabled}
           value={editor.voice.value("new thoughts", thoughts)}
           onChange={(e) => updateThoughts(e.target.value)}
         />
         {editor.voice.button("new thoughts", thoughts, updateThoughts, disabled)}
-        <RefineControls editor={editor} disabled={disabled || needsModel} request={request} />
+        {thoughts.trim() && (
+          <button
+            type="button"
+            className="button button--ghost"
+            disabled={disabled || !editor.valid}
+            onClick={editor.addAsWritten}
+          >
+            Add as written
+          </button>
+        )}
+        <RefineControls
+          editor={editor}
+          disabled={disabled}
+          needsModel={needsModel}
+          request={request}
+        />
+        {!items.length && !draft.completed?.length && !thoughts.trim() && (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Close new thoughts"
+            disabled={disabled}
+            onClick={() => setThoughts(undefined)}
+          >
+            <CloseIcon />
+          </button>
+        )}
       </div>
     </div>
   );
