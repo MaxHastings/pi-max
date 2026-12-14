@@ -118,11 +118,14 @@ export function NewThreadDirection({
             <span>{draft.text || "Project direction"}</span>
             <PencilIcon />
           </button>
-          <FocusPicker
-            draft={draft}
-            disabled={busy}
-            onChange={(focus) => save({ ...draft, focus })}
-          />
+          <label className="new-thread__focus">
+            <span>Current focus</span>
+            <FocusPicker
+              draft={draft}
+              disabled={busy}
+              onChange={(focus) => save({ ...draft, focus })}
+            />
+          </label>
         </div>
       ) : (
         <div className="new-thread__entry">

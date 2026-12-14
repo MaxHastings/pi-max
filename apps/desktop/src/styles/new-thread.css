@@ -125,8 +125,7 @@
   gap: 10px;
 }
 
-.new-thread__entry,
-.new-thread__summary {
+.new-thread__entry {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-composer);
@@ -151,7 +150,7 @@
 .new-thread__summary {
   display: grid;
   gap: 12px;
-  padding: 16px;
+  margin-bottom: 8px;
   min-width: 0;
 }
 .new-thread__edit {
@@ -181,7 +180,18 @@
   height: 16px;
   color: var(--muted-strong);
 }
-.new-thread__summary .direction-focus {
+.new-thread__focus {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--muted-strong);
+}
+.new-thread__focus span {
+  flex: none;
+}
+.new-thread__focus .direction-focus {
   max-width: 100%;
   width: fit-content;
   font-size: 13px;

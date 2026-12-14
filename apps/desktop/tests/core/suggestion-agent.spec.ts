@@ -2046,6 +2046,7 @@ test("a new thread opens multiple ideas in a reversible editor and keeps the hom
     await modal.getByRole("button", { name: "Undo" }).click();
     await modal.getByRole("button", { name: "Save direction" }).click();
     await expect(modal).toHaveCount(0);
+    await expect(page.getByText("Current focus", { exact: true })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Current focus" })).toHaveValue("1");
     await expect(page.getByRole("textbox")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Save direction" })).toHaveCount(0);
