@@ -7,7 +7,7 @@ On an Apple Silicon Mac, run `pnpm --filter @pi-gui/desktop run package:preview`
 repository root to build a Pi-Max DMG. The command prints its output directory under
 `.artifacts`. This preview uses ad-hoc signing and skips notarization. Its update checker
 reads published releases from MaxHastings/pi-max, including tags like
-`pi-max-v1.0.2-preview.10`. The inherited stable release workflow uses separate `v` tags.
+`pi-max-v1.0.2-preview.11`. The inherited stable release workflow uses separate `v` tags.
 
 macOS is the primary desktop UI verification target. Pull-request CI runs the Core suite on Linux under Xvfb and pushes to `main` run it on macOS; Windows CI validates packaging only. The Linux run does not establish native macOS behavior.
 
@@ -18,8 +18,9 @@ checks the result and hands control back. A useful finish tells the engineer wha
 how to try it and what remains unverified.
 
 1. Type or dictate a **Project direction**. Optionally refine a rough draft into objectives,
-   review the result and choose a focus. Reopen the summary to edit the list. Refining
-   **New thoughts** only adds ideas. You can mark objectives complete and reopen them.
+   review the result and choose a focus. In the editor, **Add objective** opens the
+   first note. **Refine thoughts** organizes just that note. **Add as written** works
+   without a model. You can edit, complete and reopen objectives yourself.
    Save direction, Build, Maintain and opening Create task save the direction for the project
    and its worktrees. When editing direction in a thread, **Save & Build** or
    **Save & Maintain** starts discovery with the updated direction.

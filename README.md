@@ -32,7 +32,7 @@ Pi-Max is Max Hastings’s fork of [Matthew Lam’s pi-gui](https://github.com/m
 
 ## Download Pi-Max
 
-**[Download the Apple Silicon Mac preview (.dmg)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.10/Pi-Max-1.0.2-preview.10-arm64.dmg)** · [Release notes and SHA-256](https://github.com/MaxHastings/pi-max/releases/tag/pi-max-v1.0.2-preview.10)
+**[Download the Apple Silicon Mac preview (.dmg)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.11/Pi-Max-1.0.2-preview.11-arm64.dmg)** · [Release notes and SHA-256](https://github.com/MaxHastings/pi-max/releases/tag/pi-max-v1.0.2-preview.11)
 
 This preview is ad-hoc signed, without an Apple Developer ID signature or notarization.
 macOS may block it. Check the download against the release checksum or
@@ -57,10 +57,12 @@ Have several ideas? Type or dictate them together and choose **Refine direction*
 Review the result before saving. When you have several objectives, pick a **Current focus**
 for Build and Maintain, or let Pi choose from the open objectives.
 
-Click the direction summary to edit, remove, complete or reopen an objective. Once you
-have a list, **Refine direction** sends only your **New thoughts** to the selected model
-and adds ideas for review. You decide when to mark something complete. Cancel discards
-the changes in the editor.
+Open the direction editor with the pencil or click the saved summary. Choose
+**Add objective** for your first idea. Type or dictate in **New thoughts**, then choose
+**Refine thoughts** to send just that note to the selected model, or **Add as written**
+to keep your wording without a model call. The field stays available for more ideas.
+Edit, remove, complete or reopen objectives directly. **Save direction** keeps the
+changes and **Cancel** discards them.
 
 You can also open **Side panel** on New thread and right-click a file or folder to
 start from there. A reference guides Pi. It does not restrict file access.
