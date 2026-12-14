@@ -2068,3 +2068,44 @@ test("a new thread opens multiple ideas in a reversible editor and keeps the hom
     await server.close();
   }
 });
+
+test("a long direction keeps the current focus and new thoughts in reach on reopen", async () => {
+  const { server, launch } = await setup(() => ({
+    text: JSON.stringify({
+      direction: "Improve the journal.",
+      objectives: [
+        "Search by date",
+        "Recover drafts",
+        "Export to Markdown",
+        "Add a reading mode",
+        "Fix sync",
+        "Show tags",
+        "Remember the last entry",
+      ].map((text) => ({ text })),
+    }),
+  }));
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await app.electronApp.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].setSize(900, 620),
+    );
+    await page.getByLabel("Project direction", { exact: true }).fill("A bunch of journal ideas");
+    await page.getByRole("button", { name: "Refine direction" }).click();
+    const modal = page.getByRole("dialog", { name: "Project direction" });
+    const selected = modal.getByLabel("Focus on objective 7");
+    await selected.check();
+    await modal.getByRole("button", { name: "Save direction" }).click();
+    await page.getByRole("button", { name: "Edit project direction" }).click();
+    await expect(selected).toBeChecked();
+    await expect(selected).toBeInViewport({ ratio: 1 });
+    await expect(modal.getByLabel("New thoughts", { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(modal.getByRole("button", { name: "Refine direction" })).toBeInViewport({
+      ratio: 1,
+    });
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});

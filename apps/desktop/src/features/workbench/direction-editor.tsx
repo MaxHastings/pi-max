@@ -1,5 +1,5 @@
 import { useFieldDictation } from "../conversation/field-dictation";
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import {
   mergeRefinement,
   sameDirection,
@@ -214,6 +214,17 @@ export function Objectives({
     setThoughts(text);
   }
   const group = useId();
+  const list = useRef<HTMLDivElement>(null);
+  const count = useRef(items.length);
+  useLayoutEffect(() => {
+    const rows = list.current?.querySelectorAll(".direction-objective");
+    const reveal =
+      items.length > count.current
+        ? rows?.[items.length - 1]
+        : list.current?.querySelector("[data-focused]");
+    reveal?.scrollIntoView({ block: "center" });
+    count.current = items.length;
+  }, [items.length]);
 
   if (!items.length && !thoughts && !draft.completed?.length)
     return (
@@ -244,56 +255,76 @@ export function Objectives({
           </label>
         </div>
       )}
-      {items.map((item, index) => (
-        <div
-          key={index}
-          className="direction-objective"
-          data-focused={draft.focus === index || undefined}
-        >
-          <input
-            type="radio"
-            name={group}
-            aria-label={`Focus on objective ${index + 1}`}
-            checked={draft.focus === index}
-            disabled={disabled}
-            onChange={() => editor.selectFocus(index)}
-          />
-          <textarea
-            rows={1}
-            aria-label={`Objective ${index + 1}`}
-            placeholder="What would you like to achieve?"
-            value={editor.voice.value(`objective ${index + 1}`, item)}
-            disabled={disabled}
-            onChange={(e) => updateItem(index, e.target.value)}
-          />
-          {editor.voice.button(
-            `objective ${index + 1}`,
-            item,
-            (text) => updateItem(index, text),
-            disabled,
-          )}
-          <button
-            type="button"
-            className="icon-button"
-            title="Mark complete"
-            aria-label={`Mark objective ${index + 1} complete`}
-            disabled={disabled || !item.trim()}
-            onClick={() => editor.remove(index, true)}
+      <div ref={list} className="direction-list">
+        {items.map((item, index) => (
+          <div
+            key={index}
+            className="direction-objective"
+            data-focused={draft.focus === index || undefined}
           >
-            <CheckIcon />
-          </button>
-          <button
-            title="Remove"
-            className="icon-button"
-            type="button"
-            aria-label={`Remove objective ${index + 1}`}
-            disabled={disabled}
-            onClick={() => editor.remove(index)}
-          >
-            <CloseIcon />
-          </button>
-        </div>
-      ))}
+            <input
+              type="radio"
+              name={group}
+              aria-label={`Focus on objective ${index + 1}`}
+              checked={draft.focus === index}
+              disabled={disabled}
+              onChange={() => editor.selectFocus(index)}
+            />
+            <textarea
+              rows={1}
+              aria-label={`Objective ${index + 1}`}
+              placeholder="What would you like to achieve?"
+              value={editor.voice.value(`objective ${index + 1}`, item)}
+              disabled={disabled}
+              onChange={(e) => updateItem(index, e.target.value)}
+            />
+            {editor.voice.button(
+              `objective ${index + 1}`,
+              item,
+              (text) => updateItem(index, text),
+              disabled,
+            )}
+            <button
+              type="button"
+              className="icon-button"
+              title="Mark complete"
+              aria-label={`Mark objective ${index + 1} complete`}
+              disabled={disabled || !item.trim()}
+              onClick={() => editor.remove(index, true)}
+            >
+              <CheckIcon />
+            </button>
+            <button
+              title="Remove"
+              className="icon-button"
+              type="button"
+              aria-label={`Remove objective ${index + 1}`}
+              disabled={disabled}
+              onClick={() => editor.remove(index)}
+            >
+              <CloseIcon />
+            </button>
+          </div>
+        ))}
+        {Boolean(draft.completed?.length) && (
+          <details>
+            <summary>Completed ({draft.completed?.length})</summary>
+            {draft.completed?.map((item, index) => (
+              <div key={index} className="direction-objectives__heading">
+                <span>{item}</span>
+                <button
+                  className="button button--ghost"
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => editor.reopen(index)}
+                >
+                  Reopen
+                </button>
+              </div>
+            ))}
+          </details>
+        )}
+      </div>
       <div className="direction-thoughts">
         <textarea
           aria-label="New thoughts"
@@ -306,24 +337,6 @@ export function Objectives({
         {editor.voice.button("new thoughts", thoughts, updateThoughts, disabled)}
         <RefineControls editor={editor} disabled={disabled || needsModel} request={request} />
       </div>
-      {Boolean(draft.completed?.length) && (
-        <details>
-          <summary>Completed ({draft.completed?.length})</summary>
-          {draft.completed?.map((item, index) => (
-            <div key={index} className="direction-objectives__heading">
-              <span>{item}</span>
-              <button
-                className="button button--ghost"
-                type="button"
-                disabled={disabled}
-                onClick={() => editor.reopen(index)}
-              >
-                Reopen
-              </button>
-            </div>
-          ))}
-        </details>
-      )}
     </div>
   );
 }

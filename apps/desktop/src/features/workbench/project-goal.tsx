@@ -218,8 +218,8 @@ export function ProjectGoalDialog({
           </div>
         </div>
         <p className="extension-dialog__body" id={descriptionId}>
-          {draft.objectives?.length
-            ? "Build and Maintain use the overall direction and your focus. Refine adds new ideas. Edit existing ones directly."
+          {organized
+            ? "Edit objectives directly. Refine turns new thoughts into additional objectives."
             : "Write freely. Refine separates distinct ideas into objectives you can focus on."}
           {canDiscover && " Saving alone keeps the current suggestion."}
         </p>
