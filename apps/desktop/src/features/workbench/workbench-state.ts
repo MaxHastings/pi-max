@@ -5,6 +5,7 @@ import {
   type TaskWorkbenchTemplate,
   type ToolRef,
 } from "../../../contracts/workbench";
+import type { BuiltinToolKind } from "../../../contracts/workbench";
 import { EMPTY_FILE_TABS, openFile, openFileAtLine } from "./file-workbench-state";
 
 export interface WorkspaceFileReference {
@@ -25,11 +26,14 @@ export type WorkbenchAction =
   | { readonly type: "open-file"; readonly file: WorkspaceFileReference };
 
 /** A task without a saved layout keeps the side workspace closed until the user opens it. */
-export function initialWorkbenchView(workspaceId: string): TaskWorkbenchTemplate {
+export function initialWorkbenchView(
+  workspaceId: string,
+  initialTool: BuiltinToolKind = "changes",
+): TaskWorkbenchTemplate {
   return {
     visibility: "hidden",
-    tools: [{ kind: "changes" }],
-    selection: { kind: "tool", toolId: "changes" },
+    tools: [{ kind: initialTool }],
+    selection: { kind: "tool", toolId: initialTool },
     files: { workspaceId, tabs: EMPTY_FILE_TABS },
     changes: { workspaceId, selectedPath: null, scope: { kind: "uncommitted" } },
   };

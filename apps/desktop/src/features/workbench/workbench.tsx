@@ -21,7 +21,7 @@ interface WorkbenchProps {
   readonly onOpenTool: (tool: ToolRef) => void;
   readonly onActivateTool: (toolId: string) => void;
   readonly onCloseTool: (toolId: string) => void;
-  readonly onShowChooser: () => void;
+  readonly onShowChooser?: () => void;
   readonly children?: ReactNode;
   readonly error?: string;
   readonly loading?: boolean;
@@ -197,19 +197,21 @@ export function Workbench({
             );
           })}
         </div>
-        <button
-          aria-keyshortcuts={`${platform === "darwin" ? "Meta" : "Control"}+T`}
-          aria-label="Add tab"
-          className="workbench__add icon-button"
-          data-testid="workbench-add-tab"
-          disabled={loading}
-          onClick={onShowChooser}
-          ref={addRef}
-          title={`Add tab (${formatShortcut(platform, "T")})`}
-          type="button"
-        >
-          <PlusIcon />
-        </button>
+        {onShowChooser && (
+          <button
+            aria-keyshortcuts={`${platform === "darwin" ? "Meta" : "Control"}+T`}
+            aria-label="Add tab"
+            className="workbench__add icon-button"
+            data-testid="workbench-add-tab"
+            disabled={loading}
+            onClick={onShowChooser}
+            ref={addRef}
+            title={`Add tab (${formatShortcut(platform, "T")})`}
+            type="button"
+          >
+            <PlusIcon />
+          </button>
+        )}
         <button
           aria-label="Toggle side panel"
           aria-pressed="true"

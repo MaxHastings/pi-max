@@ -77,6 +77,8 @@ interface DesktopCommandsInput {
     readonly close: () => void;
   };
   readonly workbench: ReturnType<typeof useWorkbench>;
+  /** The New thread draft panel's workbench; commands act on it while New thread is open. */
+  readonly newThreadWorkbench: ReturnType<typeof useWorkbench>;
   readonly sidePanelAvailable: boolean;
   readonly sidePanelVisible: boolean;
   readonly selectedToolId: string | null;
@@ -102,12 +104,15 @@ export function useDesktopCommands(input: DesktopCommandsInput) {
     threadSidebarModel,
     threadShortcutOrderRef,
     threadSearch,
-    workbench,
+    workbench: threadWorkbench,
+    newThreadWorkbench,
     sidePanelAvailable,
     sidePanelVisible,
     selectedToolId,
   } = input;
   const [paletteMode, setPaletteMode] = useState<PaletteMode | null>(null);
+  // New thread keeps its own draft side panel; commands act on whichever panel is on screen.
+  const workbench = snapshot?.activeView === "new-thread" ? newThreadWorkbench : threadWorkbench;
   const sidebarToggleStateRef = useRef({
     api,
     activeView: undefined as AppView | undefined,
@@ -134,7 +139,7 @@ export function useDesktopCommands(input: DesktopCommandsInput) {
 
   const openNewThread = () => input.openNewThread(selectedRootWorkspaceId);
   const toggleWorkbenchTool = (kind: BuiltinToolKind) => {
-    if (!sidePanelAvailable) return;
+    if (!sidePanelAvailable || (snapshot?.activeView === "new-thread" && kind !== "files")) return;
     if (sidePanelVisible && selectedToolId === kind) workbench.setVisibility("hidden");
     else workbench.openTool({ kind });
   };
@@ -148,7 +153,13 @@ export function useDesktopCommands(input: DesktopCommandsInput) {
     const dialogOpen = document.querySelector(
       "[aria-modal='true']:not(.command-palette), .extension-dialog-backdrop",
     );
-    if (!sidePanelAvailable || !workbench.ready || dialogOpen) return false;
+    if (
+      snapshot?.activeView === "new-thread" ||
+      !sidePanelAvailable ||
+      !workbench.ready ||
+      dialogOpen
+    )
+      return false;
     // Render the chooser now so its first choice can take focus in this press.
     // A frame callback would not run while the window is hidden.
     flushSync(() => workbench.showChooser());
@@ -161,7 +172,7 @@ export function useDesktopCommands(input: DesktopCommandsInput) {
   };
   const closeFocusedSurface = () => {
     if (!closableSurfaceFromTarget(document.activeElement)) return;
-    if (workbench.view.selection.kind === "tool")
+    if (snapshot?.activeView !== "new-thread" && workbench.view.selection.kind === "tool")
       workbench.closeTool(workbench.view.selection.toolId);
     else workbench.setVisibility("hidden");
     window.requestAnimationFrame(() => {

@@ -4,6 +4,16 @@ import { decodeReviewScope, type ReviewScope } from "./review";
 export const MAX_WORKBENCH_FILE_TABS = 100;
 export const MAX_WORKBENCH_TOOLS = 32;
 
+/**
+ * Session marker for the New thread draft side panel. The panel behaves like a task
+ * workbench, but it is never a real thread, so its layout is neither saved nor restored.
+ */
+export const NEW_THREAD_WORKBENCH_SESSION_ID = "__new_thread_draft__";
+
+export function isDraftWorkbenchTarget(target: SessionRef): boolean {
+  return target.sessionId === NEW_THREAD_WORKBENCH_SESSION_ID;
+}
+
 /** Every built-in tool; its presentation table must cover each kind. */
 export const BUILTIN_TOOL_KINDS = ["files", "changes", "terminal"] as const;
 /** Removed tools; a saved layout that lists one loses that tab, not the whole layout. */

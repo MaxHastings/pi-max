@@ -48,7 +48,9 @@ import { deriveModelOnboardingState } from "../features/settings/model-onboardin
 import type { SettingsSection } from "../features/settings/settings-view";
 import { usePromptDraft, PromptDraftContext } from "../features/settings/settings-prompts-section";
 import { SecondarySurfaces } from "./secondary-surfaces";
-import { NewThreadView } from "../features/threads/new-thread-view";
+import { NewThreadSurface } from "../features/threads/new-thread-surface";
+import { NewThreadSidePanel } from "../features/workbench/new-thread-side-panel";
+import { useNewThreadSidePanel } from "../features/threads/use-new-thread-side-panel";
 import {
   buildThreadSidebarModel,
   sessionThreadKey,
@@ -250,10 +252,6 @@ export default function App() {
       : undefined;
   const workbenchRef = useRef(workbench);
   workbenchRef.current = workbench;
-  const selectedToolId =
-    workbench.view.selection.kind === "tool" ? workbench.view.selection.toolId : null;
-  const sidePanelAvailable = snapshot?.activeView === "threads" && Boolean(workbenchTarget);
-  const sidePanelVisible = sidePanelAvailable && workbench.view.visibility === "visible";
   const selectedTranscriptForSession =
     selectedTranscript &&
     selectedWorkspace &&
@@ -593,6 +591,16 @@ export default function App() {
     openSettings,
     flushComposerDraft,
   });
+  const newThreadPanel = useNewThreadSidePanel({
+    api,
+    activeView: snapshot?.activeView,
+    workspace: newThread.workspace,
+    threadWorkbench: workbench,
+    threadTarget: workbenchTarget,
+    provider: newThread.resolvedProvider,
+    modelId: newThread.resolvedModelId,
+  });
+  const { sidePanelAvailable, sidePanelVisible, selectedToolId } = newThreadPanel;
   const transcriptAnnotations = useTranscriptAnnotations(selectedSessionKey);
   const {
     composerAttachments,
@@ -735,6 +743,7 @@ export default function App() {
     selectThread: (target) => selectThreadRef.current(target),
     threadSearch,
     workbench,
+    newThreadWorkbench: newThreadPanel.workbench,
     sidePanelAvailable,
     sidePanelVisible,
     selectedToolId,
@@ -1072,78 +1081,13 @@ export default function App() {
               onOpenEditor={setScheduledEditor}
             />
           ) : snapshot.activeView === "new-thread" ? (
-            rootWorkspaceOptions.length > 0 ? (
-              <NewThreadView
-                api={api}
-                startingSuggestion={newThread.startingSuggestion}
-                suggestionError={newThread.suggestionError}
-                onStartSuggestion={(suggestion) => newThread.startThread({ suggestion })}
-                onStartTask={newThread.startDirectTask}
-                onClearError={() => newThread.setSuggestionError(undefined)}
-                workspaces={rootWorkspaceOptions}
-                selectedWorkspaceId={newThread.rootWorkspaceId || rootWorkspaceOptions[0]?.id || ""}
-                runtime={newThread.runtime}
-                environment={newThread.environment}
-                prompt={newThread.prompt}
-                attachments={newThread.attachments}
-                lastError={newThread.composerError}
-                provider={newThread.resolvedProvider}
-                modelId={newThread.resolvedModelId}
-                thinkingLevel={newThread.resolvedThinkingLevel}
-                modelOnboarding={newThread.modelOnboarding}
-                composerRef={newThread.composerRef}
-                activeSlashCommand={newThread.slashMenu.activeSlashFlow?.command}
-                activeSlashCommandMeta={newThread.slashMenu.activeSlashFlow?.command?.description}
-                slashSections={newThread.slashMenu.slashSections}
-                slashOptions={newThread.slashMenu.slashOptions}
-                selectedSlashCommand={
-                  newThread.slashMenu.activeSlashOptionCommand ??
-                  newThread.slashMenu.selectedSlashCommand
-                }
-                selectedSlashOption={newThread.slashMenu.selectedSlashOption}
-                showSlashMenu={newThread.slashMenu.showSlashMenu}
-                showSlashOptionMenu={newThread.slashMenu.showSlashOptionMenu}
-                slashOptionEmptyState={newThread.slashMenu.slashOptionEmptyState}
-                showMentionMenu={newThread.mentionMenu.showMentionMenu}
-                mentionOptions={newThread.mentionMenu.mentionOptions}
-                selectedMentionIndex={newThread.mentionMenu.selectedIndex}
-                onChangePrompt={newThread.setPrompt}
-                onSelectEnvironment={newThread.setEnvironment}
-                onSelectWorkspace={newThread.selectWorkspace}
-                onSetModel={(provider, modelId) => {
-                  newThread.setProvider(provider);
-                  newThread.setModelId(modelId);
-                }}
-                onSetThinking={newThread.setThinkingLevel}
-                extensionFlags={newThread.extensionFlags}
-                onSetExtensionFlag={newThread.setExtensionFlag}
-                onOpenModelSettings={(section) => openSettings(newThread.workspace?.id, section)}
-                onComposerKeyDown={newThread.handleComposerKeyDown}
-                onComposerPaste={newThread.handleComposerPaste}
-                onComposerDrop={newThread.handleComposerDrop}
-                onClearSlashCommand={newThread.slashMenu.resetSlashUi}
-                onSelectSlashCommand={(command) => {
-                  newThread.slashMenu.applySlashCommandSelection(command, "click");
-                }}
-                onSelectSlashOption={(option) => {
-                  newThread.slashMenu.applySlashOptionSelection(option);
-                }}
-                onSelectMention={newThread.mentionMenu.insertMention}
-                onEnableMentionExtension={newThread.mentionMenu.enableMentionExtension}
-                onAddAttachments={newThread.addAttachments}
-                onRemoveAttachment={newThread.removeAttachment}
-                onSubmit={() => newThread.startThread()}
-                onSubmitDictation={(prompt) => newThread.startThread({ prompt })}
-              />
-            ) : (
-              <section className="canvas canvas--empty">
-                <div className="empty-panel">
-                  <div className="session-header__eyebrow">Workspace</div>
-                  <h1>Open a folder to start</h1>
-                  <p>Add a project folder before creating a new thread.</p>
-                </div>
-              </section>
-            )
+            <NewThreadSurface
+              api={api}
+              controller={newThread}
+              workspaces={rootWorkspaceOptions}
+              taskDraftProps={newThreadPanel.taskDraftProps}
+              openSettings={openSettings}
+            />
           ) : selectedWorkspace && selectedSession ? (
             <>
               <div className="thread-surface">
@@ -1337,7 +1281,10 @@ export default function App() {
             </section>
           )}
         </>
-        {sidePanelVisible && selectedWorkspace && selectedSession ? (
+        {sidePanelVisible &&
+        snapshot.activeView === "threads" &&
+        selectedWorkspace &&
+        selectedSession ? (
           <Workbench
             view={workbench.view}
             platform={api?.platform ?? "linux"}
@@ -1415,6 +1362,19 @@ export default function App() {
               })
             ) : null}
           </Workbench>
+        ) : null}
+        {sidePanelVisible && snapshot.activeView === "new-thread" && newThreadPanel.workspace ? (
+          <NewThreadSidePanel
+            api={api}
+            workbench={newThreadPanel.workbench}
+            workspace={newThreadPanel.workspace}
+            worktree={linkedWorktreeByWorkspaceId.get(newThreadPanel.workspace.id)}
+            onFileAction={newThreadPanel.handleFileAction}
+            onTogglePanel={commands.toggleSidePanel}
+            platform={api?.platform ?? "linux"}
+            tabHintsVisible={sidePanelTabHintsVisible}
+            onResize={workbenchWidth.setWidth}
+          />
         ) : null}
       </main>
       <SidebarDrawerBackdrop drawer={sidebarDrawer} />

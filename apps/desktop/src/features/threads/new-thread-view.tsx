@@ -35,14 +35,19 @@ import { ModelSelector } from "../conversation/model-selector";
 import { ExtensionFlagsSelector } from "./extension-flags-selector";
 import { NewThreadDirection } from "./new-thread-direction";
 import type { PiDesktopApi } from "../../../contracts/ipc";
-import type { PrepareTaskDraftInput } from "../../../contracts/code-suggestion";
+import type { NewThreadTaskDraftProps } from "./use-new-thread-side-panel";
 import { TaskDraft } from "../conversation/task-draft";
 
-interface NewThreadViewProps {
+interface NewThreadViewProps extends NewThreadTaskDraftProps {
   readonly api: PiDesktopApi;
   readonly startingSuggestion: boolean;
   readonly suggestionError?: string;
-  readonly onStartSuggestion: (suggestion: NonNullable<StartThreadInput["suggestion"]>) => void;
+  readonly onStartSuggestion: (
+    suggestion: NonNullable<StartThreadInput["suggestion"]>,
+    location?: StartThreadInput["location"],
+  ) => void;
+  /** The workspace task draft, owned by App so the side panel can open it too. */
+
   readonly onStartTask: (text: string) => Promise<void>;
   readonly onClearError: () => void;
   readonly workspaces: readonly WorkspaceRecord[];
@@ -99,6 +104,11 @@ export function NewThreadView({
   suggestionError,
   onStartSuggestion,
   onStartTask,
+  taskDraft,
+  onCreateTask,
+  fileActionRef,
+  directionDrafts,
+  onCloseTaskDraft,
   onClearError,
   workspaces,
   selectedWorkspaceId,
@@ -149,8 +159,6 @@ export function NewThreadView({
   const chatOpen = chatRequested || Boolean(prompt) || attachments.length > 0;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const workspace = workspaces.find((entry) => entry.id === selectedWorkspaceId);
-  const [draft, setTaskDraft] = useState<PrepareTaskDraftInput>();
-  const taskDraft = draft?.workspaceId === workspace?.id ? draft : undefined;
 
   useEffect(() => {
     if (chatOpen) composerRef.current?.focus();
@@ -188,9 +196,7 @@ export function NewThreadView({
           <div className="new-thread__logo" data-testid="new-thread-logo">
             <PiLogoMark />
           </div>
-          <h1 className="new-thread__title">
-            {taskDraft ? "Create task" : "What direction do you want to take?"}
-          </h1>
+          {!taskDraft && <h1 className="new-thread__title">What direction do you want to take?</h1>}
           <div className="new-thread__workspace-picker">
             <select
               className="new-thread__workspace"
@@ -219,12 +225,9 @@ export function NewThreadView({
             startError={suggestionError}
             onStart={onStartSuggestion}
             onAsk={chatOpen ? undefined : () => setChatRequested(true)}
-            onCreateTask={() => {
-              setTaskDraft({
-                workspaceId: workspace.id,
-                ...(provider && modelId ? { model: { provider, modelId } } : {}),
-              });
-            }}
+            onCreateTask={onCreateTask}
+            fileActionRef={fileActionRef}
+            directionDrafts={directionDrafts}
             onClearError={onClearError}
           />
         </div>
@@ -233,7 +236,7 @@ export function NewThreadView({
             api={api}
             target={taskDraft}
             onStart={onStartTask}
-            onClose={() => setTaskDraft(undefined)}
+            onClose={onCloseTaskDraft}
           />
         )}
         <div className="new-thread__setup" inert={startingSuggestion || !!taskDraft}>

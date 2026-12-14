@@ -1,6 +1,7 @@
+import type { NewThreadTaskDraftProps } from "./use-new-thread-side-panel";
 import { FocusPicker, RefineControls, useDirectionEditor } from "../workbench/direction-editor";
 import { sameDirection, type DirectionDraft } from "../../../contracts/project-direction";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useImperativeHandle } from "react";
 import {
   WORKFLOW_ACTIONS,
   type PrepareTaskDraftInput,
@@ -20,9 +21,11 @@ export function NewThreadDirection({
   startError,
   onStart,
   onCreateTask,
+  fileActionRef,
+  directionDrafts,
   onClearError,
   onAsk,
-}: {
+}: Pick<NewThreadTaskDraftProps, "fileActionRef" | "directionDrafts" | "onCreateTask"> & {
   readonly onAsk?: () => void;
   readonly api: PiDesktopApi;
   readonly workspaceId: string;
@@ -31,8 +34,10 @@ export function NewThreadDirection({
   readonly needsModel: boolean;
   readonly startError?: string;
   readonly onClearError: () => void;
-  readonly onStart: (suggestion: NonNullable<StartThreadInput["suggestion"]>) => void;
-  readonly onCreateTask: () => void;
+  readonly onStart: (
+    suggestion: NonNullable<StartThreadInput["suggestion"]>,
+    location?: StartThreadInput["location"],
+  ) => void;
 }) {
   const [direction, setDirection] = useState<SuggestionProjectGoal>();
   const editor = useDirectionEditor();
@@ -48,7 +53,8 @@ export function NewThreadDirection({
       (next) => {
         if (cancelled) return;
         setDirection(next);
-        reset(next);
+        const cached = directionDrafts.get(workspaceId);
+        reset(cached?.revision === next.revision ? cached : next);
       },
       (error: unknown) => {
         if (!cancelled) setError(describeError(error));
@@ -61,6 +67,11 @@ export function NewThreadDirection({
 
   const busy = saving || starting || refining || editor.voice.active;
   const dirty = direction && !sameDirection(draft, direction);
+  useEffect(() => {
+    if (!direction) return;
+    if (dirty) directionDrafts.set(workspaceId, { ...draft, revision: direction.revision });
+    else directionDrafts.delete(workspaceId);
+  }, [direction, dirty, draft, directionDrafts, workspaceId]);
   const canStart = Boolean(direction && !busy && !needsModel && editor.ready);
 
   function save(nextDraft: DirectionDraft, afterSave?: () => void) {
@@ -82,6 +93,23 @@ export function NewThreadDirection({
       },
     );
   }
+
+  function launch(
+    intent: (typeof WORKFLOW_ACTIONS)[number]["intent"],
+    location?: StartThreadInput["location"],
+  ) {
+    if (!canStart || !direction || editing) {
+      if (needsModel) setError("Choose a model before starting.");
+      return;
+    }
+    if (intent === "create-task") {
+      if (dirty) save(draft, () => onCreateTask(location));
+      else onCreateTask(location);
+    } else onStart({ intent, direction: { ...draft, revision: direction.revision } }, location);
+  }
+  useImperativeHandle(fileActionRef, () => (source) => {
+    if (source.location?.workspaceId === workspaceId) launch(source.intent, source.location);
+  });
 
   return (
     <div className="new-thread__direction">
@@ -181,13 +209,7 @@ export function NewThreadDirection({
                   ? "Find something worth improving or fixing"
                   : "Draft a task for Pi"
             }
-            onClick={() => {
-              if (intent === "create-task") {
-                if (dirty) save(draft, onCreateTask);
-                else onCreateTask();
-              } else if (direction)
-                onStart({ intent, direction: { ...draft, revision: direction.revision } });
-            }}
+            onClick={() => launch(intent)}
           >
             {intent === "next-step" && <SparkIcon />}
             {label}

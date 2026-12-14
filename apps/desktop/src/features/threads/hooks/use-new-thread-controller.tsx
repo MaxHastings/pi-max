@@ -48,6 +48,27 @@ interface UseNewThreadControllerParams {
   readonly flushComposerDraft: () => void;
 }
 
+// In-memory only. A question and a discovery action are independent drafts.
+function useProjectDraft<T>(key: string, initial: T) {
+  const [entries, setEntries] = useState(() => new Map<string, T>());
+  const set = useCallback(
+    (update: SetStateAction<T>) =>
+      setEntries((current) => {
+        const next = new Map(current);
+        const value =
+          typeof update === "function"
+            ? (update as (before: T) => T)(current.get(key) ?? initial)
+            : update;
+        if (value === initial) next.delete(key);
+        else next.set(key, value);
+        return next;
+      }),
+    [key, initial],
+  );
+  return [entries.get(key) ?? initial, set] as const;
+}
+const noAttachments: readonly ComposerAttachment[] = [];
+
 export function useNewThreadController(params: UseNewThreadControllerParams) {
   const {
     api,
@@ -64,8 +85,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   const [pendingWorkspaceId, setPendingWorkspaceId] = useState("");
   const [rootWorkspaceId, setRootWorkspaceId] = useState("");
   const [environment, setEnvironment] = useState<NewThreadEnvironment>("local");
-  const [prompt, setPrompt] = useState("");
-  const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>([]);
+
   const [provider, setProvider] = useState<string | undefined>();
   const [modelId, setModelId] = useState<string | undefined>();
   const [thinkingLevel, setThinkingLevel] = useState<string | undefined>();
@@ -82,6 +102,8 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
 
   const workspace =
     rootWorkspaceOptions.find((entry) => entry.id === rootWorkspaceId) ?? rootWorkspaceOptions[0];
+  const [prompt, setPrompt] = useProjectDraft(workspace?.id ?? "", "");
+  const [attachments, setAttachments] = useProjectDraft(workspace?.id ?? "", noAttachments);
   const runtime = snapshot ? getEffectiveModelRuntime(snapshot, workspace) : undefined;
   const defaultEnabled = buildModelOptions(runtime).some(
     (m) =>
@@ -114,10 +136,13 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     });
   }, []);
 
-  const updatePrompt = useCallback((value: SetStateAction<string>) => {
-    setComposerError(undefined);
-    setPrompt(value);
-  }, []);
+  const updatePrompt = useCallback(
+    (value: SetStateAction<string>) => {
+      setComposerError(undefined);
+      setPrompt(value);
+    },
+    [setPrompt],
+  );
 
   const addAttachments = useCallback(
     (files: File[]) => {
@@ -140,24 +165,30 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
           setComposerError(error instanceof Error ? error.message : String(error));
         });
     },
-    [attachments],
+    [attachments, setAttachments],
   );
 
-  const removeAttachment = useCallback((attachmentId: string) => {
-    setAttachments((current) => current.filter((attachment) => attachment.id !== attachmentId));
-  }, []);
+  const removeAttachment = useCallback(
+    (attachmentId: string) => {
+      setAttachments((current) => current.filter((attachment) => attachment.id !== attachmentId));
+    },
+    [setAttachments],
+  );
 
-  const appendAttachment = useCallback((attachment: ComposerAttachment) => {
-    setAttachments((current) => {
-      const accepted = acceptComposerAttachments(current, [attachment]);
-      if (!accepted.ok) {
-        setComposerError(accepted.error.message);
-        return current;
-      }
-      setComposerError(undefined);
-      return [...current, ...accepted.attachments];
-    });
-  }, []);
+  const appendAttachment = useCallback(
+    (attachment: ComposerAttachment) => {
+      setAttachments((current) => {
+        const accepted = acceptComposerAttachments(current, [attachment]);
+        if (!accepted.ok) {
+          setComposerError(accepted.error.message);
+          return current;
+        }
+        setComposerError(undefined);
+        return [...current, ...accepted.attachments];
+      });
+    },
+    [setAttachments],
+  );
 
   // Each fresh New thread surface gets a generation, so a start still in flight from an
   // earlier surface neither blocks nor clears what the user types into this one.
@@ -177,8 +208,6 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
         setRootWorkspaceId(nextWorkspaceId);
       }
       setEnvironment("local");
-      setPrompt("");
-      setAttachments([]);
       setProvider(undefined);
       setModelId(undefined);
       setThinkingLevel(undefined);
@@ -211,7 +240,6 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   const selectWorkspace = useCallback((workspaceId: string) => {
     setPendingWorkspaceId("");
     setRootWorkspaceId(workspaceId);
-    setAttachments([]);
     setProvider(undefined);
     setModelId(undefined);
     setThinkingLevel(undefined);
@@ -288,7 +316,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   });
 
   const beginThread = useCallback(
-    (options: Pick<StartThreadInput, "prompt" | "suggestion" | "directTask"> = {}) => {
+    (options: Pick<StartThreadInput, "prompt" | "suggestion" | "directTask" | "location"> = {}) => {
       const { suggestion, directTask } = options;
       const setStartError = suggestion ? setSuggestionError : setComposerError;
       const submittedPrompt = suggestion ? "" : (options.prompt ?? prompt);
@@ -315,6 +343,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       }
       const input: StartThreadInput = {
         rootWorkspaceId: workspace.id,
+        ...(options.location ? { location: options.location } : {}),
         environment,
         ...(suggestion
           ? { suggestion }
@@ -337,8 +366,10 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
             setStartError(state.lastError);
             return;
           }
-          setPrompt("");
-          setAttachments([]);
+          if (!suggestion && !directTask) {
+            setPrompt("");
+            setAttachments(noAttachments);
+          }
           setProvider(undefined);
           setModelId(undefined);
           setThinkingLevel(undefined);
@@ -379,15 +410,15 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   );
 
   const startThread = useCallback(
-    (options?: Pick<StartThreadInput, "prompt" | "suggestion">) => {
+    (options?: Pick<StartThreadInput, "prompt" | "suggestion" | "location">) => {
       beginThread(options)?.catch(console.error);
     },
     [beginThread],
   );
 
   const startDirectTask = useCallback(
-    (prompt: string) =>
-      beginThread({ prompt, directTask: true }) ??
+    (prompt: string, location?: StartThreadInput["location"]) =>
+      beginThread({ prompt, directTask: true, location }) ??
       Promise.reject(new Error("The task couldn’t be started.")),
     [beginThread],
   );
@@ -468,7 +499,6 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       setPendingWorkspaceId("");
       setRootWorkspaceId("");
       setEnvironment("local");
-      setAttachments([]);
       return;
     }
     setRootWorkspaceId((current) =>

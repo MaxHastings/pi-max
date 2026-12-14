@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
 import type { SessionRef } from "@pi-gui/session-driver/types";
 import type { PiDesktopApi } from "../../../contracts/ipc";
-import type { TaskWorkbenchTemplate, ToolRef } from "../../../contracts/workbench";
+import {
+  isDraftWorkbenchTarget,
+  type TaskWorkbenchTemplate,
+  type ToolRef,
+} from "../../../contracts/workbench";
 import type { FileWorkbenchTabs } from "./file-workbench-state";
 import {
   activeWorkbenchTool,
@@ -57,11 +61,13 @@ export function useWorkbench({ api, target }: UseWorkbenchOptions) {
     const key = targetKey(ref);
     const existing = entries.current.get(key);
     if (existing) return existing;
-    const initialView = initialWorkbenchView(ref.workspaceId);
+    // The New thread draft panel opens straight onto its files; it never restores or saves.
+    const draft = isDraftWorkbenchTarget(ref);
+    const initialView = initialWorkbenchView(ref.workspaceId, draft ? "files" : "changes");
     const entry: WorkbenchEntry = {
       view: initialView,
       initialView,
-      restore: "loading",
+      restore: draft ? "ready" : "loading",
       pendingActions: [],
       latestSave: 0,
       error: "",
@@ -72,6 +78,7 @@ export function useWorkbench({ api, target }: UseWorkbenchOptions) {
 
   const persist = useCallback(
     (ref: SessionRef, entry: WorkbenchEntry) => {
+      if (isDraftWorkbenchTarget(ref)) return;
       const desktopApi = current.current.api;
       if (!desktopApi) return;
       const sequence = ++saveSequence;
@@ -136,8 +143,17 @@ export function useWorkbench({ api, target }: UseWorkbenchOptions) {
   const workspaceId = target?.workspaceId;
   const sessionId = target?.sessionId;
   useEffect(() => {
-    if (workspaceId && sessionId) restore({ workspaceId, sessionId });
-  }, [api, restore, sessionId, workspaceId]);
+    if (!workspaceId || !sessionId) return;
+    const ref = { workspaceId, sessionId };
+    // The draft panel never restores, but its entry must exist so the tab bar
+    // counts as ready before the first toggle.
+    if (isDraftWorkbenchTarget(ref)) {
+      ensureEntry(ref);
+      publish();
+      return;
+    }
+    restore(ref);
+  }, [api, ensureEntry, publish, restore, sessionId, workspaceId]);
 
   const apply = useCallback(
     (ref: SessionRef, actions: readonly WorkbenchAction[]) => {

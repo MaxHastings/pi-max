@@ -193,7 +193,11 @@ export function TaskDraft({
         </span>
       </div>
       <p className="task-draft__body">
-        {keepPriorContext ? "Uses this conversation" : "Starts with fresh context"}
+        {target.source?.location && !fileScope
+          ? "The reference guides Pi. It does not limit which files Pi can change."
+          : keepPriorContext
+            ? "Uses this conversation"
+            : "Starts with fresh context"}
         {refining && !reviewing && " · Edit now to keep your own wording."}
       </p>
       {fixing && <p className="task-draft__body">{instruction}</p>}
