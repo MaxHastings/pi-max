@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import type {
   DiscoveryIntent,
   ProjectSuggestionSource,
@@ -7,7 +6,7 @@ import type {
 } from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { ChevronDownIcon, PencilIcon, SparkIcon } from "../../ui/icons";
-import { trapDialogFocus } from "../../ui/dialog-focus";
+import { Modal } from "../../ui/modal";
 
 export const suggestionGoalChanges = new EventTarget();
 const GOAL_COLLAPSED = "pi-gui:goal-collapsed";
@@ -177,7 +176,6 @@ function ProjectGoalDialog({
 }) {
   const titleId = useId();
   const descriptionId = useId();
-  const dialog = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const pendingRefinement = useRef<Promise<string> | undefined>(undefined);
   const [refining, setRefining] = useState(false);
@@ -228,120 +226,108 @@ function ProjectGoalDialog({
     onClose();
   }
 
-  return createPortal(
-    <div className="extension-dialog-backdrop">
-      <form
-        className="extension-dialog project-goal-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={descriptionId}
-        ref={dialog}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (canSave && !busy && !refining) onSave();
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && !busy) {
-            event.preventDefault();
-            event.stopPropagation();
-            close();
-          }
-          if (event.key === "Tab") trapDialogFocus(event, dialog.current);
-        }}
-      >
-        <header className="project-goal-dialog__header">
-          <div className="project-goal-dialog__heading">
-            <h2 className="extension-dialog__title" id={titleId}>
-              Project direction
-            </h2>
-            <div className="project-goal-dialog__controls project-goal-dialog__refinement">
-              <button
-                className="button button--ghost"
-                type="button"
-                disabled={busy || refining || !draft.trim()}
-                onClick={refine}
-              >
-                <SparkIcon />
-                {refining ? "Refining…" : "Refine direction"}
-              </button>
-              {previousDraft !== undefined && (
-                <button
-                  className="button"
-                  type="button"
-                  disabled={busy || refining}
-                  onClick={() => {
-                    onChange(previousDraft);
-                    setPreviousDraft(undefined);
-                    setRefinementError("");
-                    input.current?.focus();
-                  }}
-                >
-                  Undo
-                </button>
-              )}
-            </div>
-          </div>
-          <p className="extension-dialog__body" id={descriptionId}>
-            Saving alone keeps the current suggestion. Build or Maintain gets a new one without
-            changing files.
-          </p>
-        </header>
-        <textarea
-          aria-label="Project direction"
-          className="extension-dialog__editor project-goal-dialog__input"
-          placeholder="What should this project become?"
-          value={draft}
-          disabled={busy}
-          readOnly={refining}
-          onChange={(event) => {
-            setPreviousDraft(undefined);
-            setRefinementError("");
-            onChange(event.target.value);
-          }}
-          ref={input}
-        />
-        {refinementError || error ? (
-          <p className="settings-warning" role="alert">
-            {refinementError || error}
-          </p>
-        ) : null}
-        <div className="extension-dialog__actions">
-          {canDiscover && canSave && Boolean(draft.trim()) && (
-            <div className="project-goal-dialog__controls">
-              <button
-                className="button"
-                type="button"
-                disabled={busy || refining}
-                onClick={() => onSave("next-step")}
-              >
-                Save &amp; Build
-              </button>
-              <button
-                className="button"
-                type="button"
-                disabled={busy || refining}
-                onClick={() => onSave("maintain")}
-              >
-                Save &amp; Maintain
-              </button>
-            </div>
-          )}
-          <div className="project-goal-dialog__controls project-goal-dialog__save">
-            <button className="button" type="button" disabled={busy} onClick={close}>
-              Cancel
-            </button>
+  return (
+    <Modal
+      className="project-goal-dialog"
+      describedBy={descriptionId}
+      labelledBy={titleId}
+      onDismiss={busy ? undefined : close}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (canSave && !busy && !refining) onSave();
+      }}
+      size="large"
+    >
+      <header className="project-goal-dialog__header">
+        <div className="project-goal-dialog__heading">
+          <h2 className="extension-dialog__title" id={titleId}>
+            Project direction
+          </h2>
+          <div className="project-goal-dialog__controls project-goal-dialog__refinement">
             <button
-              className="button button--primary"
-              type="submit"
-              disabled={busy || refining || !canSave}
+              className="button button--ghost"
+              type="button"
+              disabled={busy || refining || !draft.trim()}
+              onClick={refine}
             >
-              Save direction
+              <SparkIcon />
+              {refining ? "Refining…" : "Refine direction"}
             </button>
+            {previousDraft !== undefined && (
+              <button
+                className="button"
+                type="button"
+                disabled={busy || refining}
+                onClick={() => {
+                  onChange(previousDraft);
+                  setPreviousDraft(undefined);
+                  setRefinementError("");
+                  input.current?.focus();
+                }}
+              >
+                Undo
+              </button>
+            )}
           </div>
         </div>
-      </form>
-    </div>,
-    document.body,
+        <p className="extension-dialog__body" id={descriptionId}>
+          Saving alone keeps the current suggestion. Build or Maintain gets a new one without
+          changing files.
+        </p>
+      </header>
+      <textarea
+        aria-label="Project direction"
+        className="extension-dialog__editor project-goal-dialog__input"
+        placeholder="What should this project become?"
+        value={draft}
+        disabled={busy}
+        readOnly={refining}
+        onChange={(event) => {
+          setPreviousDraft(undefined);
+          setRefinementError("");
+          onChange(event.target.value);
+        }}
+        ref={input}
+      />
+      {refinementError || error ? (
+        <p className="settings-warning" role="alert">
+          {refinementError || error}
+        </p>
+      ) : null}
+      <div className="extension-dialog__actions">
+        {canDiscover && canSave && Boolean(draft.trim()) && (
+          <div className="project-goal-dialog__controls">
+            <button
+              className="button"
+              type="button"
+              disabled={busy || refining}
+              onClick={() => onSave("next-step")}
+            >
+              Save &amp; Build
+            </button>
+            <button
+              className="button"
+              type="button"
+              disabled={busy || refining}
+              onClick={() => onSave("maintain")}
+            >
+              Save &amp; Maintain
+            </button>
+          </div>
+        )}
+        <div className="project-goal-dialog__controls project-goal-dialog__save">
+          <button className="button" type="button" disabled={busy} onClick={close}>
+            Cancel
+          </button>
+          <button
+            className="button button--primary"
+            type="submit"
+            disabled={busy || refining || !canSave}
+          >
+            Save direction
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }

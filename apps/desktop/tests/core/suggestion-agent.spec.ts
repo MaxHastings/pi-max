@@ -19,6 +19,7 @@ import {
   makeUserDataDir,
   openNewThreadSurface,
   reviewScopeButton,
+  seedAgentDir,
   selectSession,
   selectSidePanel,
   waitForTimelineLayout,
@@ -361,6 +362,64 @@ test("project direction refinement uses the saved prompt and stays a draft until
     finishFirst.open();
     await app.close();
     await server.close();
+  }
+});
+
+test("project direction dialog fills the window while settings dialogs stay compact", async ({}, info) => {
+  const profile = await makeUserDataDir();
+  const agentDir = join(profile, "agent");
+  const workspace = await makeWorkspace("direction-modal-sizing");
+  // No default model and no saved OpenAI auth, so the Providers section always offers the API key dialog.
+  await seedAgentDir(agentDir, {
+    withOpenAiAuth: false,
+    withDefaultModel: false,
+    enabledModels: ["openai/gpt-5"],
+  });
+  const app = await launchDesktop(profile, {
+    agentDir,
+    initialWorkspaces: [workspace],
+    scrubProviderEnv: true,
+    testMode: "background",
+  });
+  try {
+    const page = await app.firstWindow();
+    await createNamedThread(page, "Direction modal sizing");
+    await page.getByRole("button", { name: "Set project direction" }).click();
+    const dialog = page.getByRole("dialog", { name: "Project direction" });
+    const editor = dialog.getByRole("textbox", { name: "Project direction" });
+    await expect(editor).toBeEnabled();
+    const windowWidth = await page.evaluate(() => window.innerWidth);
+    const directionBox = await dialog.boundingBox();
+    expect(directionBox?.width ?? 0).toBeGreaterThanOrEqual(windowWidth * 0.6);
+    await page.screenshot({ path: info.outputPath("direction-dialog-large.png") });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+
+    await page.keyboard.press(desktopShortcut(","));
+    await expect(page.getByTestId("settings-surface")).toBeVisible();
+    await page.getByRole("button", { name: "Providers", exact: true }).click();
+    await expect(page.locator(".view-header__title")).toHaveText("Providers");
+
+    await page.getByRole("button", { name: "Add endpoint", exact: true }).click();
+    const endpointDialog = page.getByTestId("custom-endpoint-dialog");
+    await expect(endpointDialog).toBeVisible();
+    expect(Math.round((await endpointDialog.boundingBox())?.width ?? 0)).toBe(560);
+    await page.keyboard.press("Escape");
+    await expect(endpointDialog).toHaveCount(0);
+
+    const availableProviders = page.getByTestId("settings-available-providers");
+    await page.getByLabel("Search providers").fill("openai");
+    const openAiRow = availableProviders.locator(".settings-row", {
+      has: page.locator(".settings-row__title", { hasText: /^OpenAI$/ }),
+    });
+    await openAiRow.getByRole("button", { name: "Set API key" }).click();
+    const apiKeyDialog = page.getByTestId("provider-api-key-dialog");
+    await expect(apiKeyDialog).toBeVisible();
+    expect(Math.round((await apiKeyDialog.boundingBox())?.width ?? 0)).toBe(560);
+    await apiKeyDialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(apiKeyDialog).toHaveCount(0);
+  } finally {
+    await app.close();
   }
 });
 
