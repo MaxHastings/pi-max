@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { CloseIcon, MicrophoneIcon, StopSquareIcon } from "../../ui/icons";
 import { useDictation } from "./hooks/use-dictation";
 
@@ -14,6 +14,19 @@ export function useFieldDictation() {
   const [field, setField] = useState<Field>();
   const speech = useDictation(field?.text ?? "", (text) => field?.write(text));
   const active = speech.phase !== null;
+  // Recording disables the input, so Escape can arrive with focus on the document.
+  const cancel = useEffectEvent(speech.cancel);
+  useEffect(() => {
+    if (!active) return;
+    function stopRecording(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+    }
+    window.addEventListener("keydown", stopRecording, true);
+    return () => window.removeEventListener("keydown", stopRecording, true);
+  }, [active]);
   function value(name: string, text: string) {
     return active && field?.name === name ? speech.preview : text;
   }

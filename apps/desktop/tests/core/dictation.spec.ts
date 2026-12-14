@@ -110,6 +110,13 @@ test("dictation shortcuts keep the draft or send the final text exactly once", a
     await button("Cancel dictation").click();
     await expect(goal).toHaveValue("Please check the mesh file.");
     await button("Add objective").click();
+    const note = modal.getByLabel("New thoughts", { exact: true });
+    await note.fill("Keep this.");
+    await button("Dictate new thoughts").click();
+    await expect(note).toHaveValue("Keep this. check the");
+    await window.keyboard.press("Escape");
+    await expect(note).toHaveValue("Keep this.");
+    await note.fill("");
     await button("Dictate new thoughts").click();
     await expect(modal.getByLabel("New thoughts", { exact: true })).toHaveValue("check the");
     await button("Stop dictation").click();
@@ -134,6 +141,13 @@ test("dictation shortcuts keep the draft or send the final text exactly once", a
     await button("Cancel").click();
     await home.fill("");
     await button("Create task").click();
+    const task = window.getByLabel("Task", { exact: true });
+    await task.fill("Keep the task.");
+    await button("Dictate task").click();
+    await expect(task).toHaveValue("Keep the task. check the");
+    await button("Stop dictation").press("Escape");
+    await expect(task).toHaveValue("Keep the task.");
+    await task.fill("");
     await button("Dictate task").click();
     await expect(window.getByLabel("Task", { exact: true })).toHaveValue("check the");
     await button("Stop dictation").click();
