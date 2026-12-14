@@ -1870,11 +1870,7 @@ export async function startThreadFromSurface(
   if (workspaceName) {
     await window.locator(".new-thread__workspace").selectOption({ label: workspaceName });
   }
-  if (environment === "worktree") {
-    await window.getByRole("button", { name: "Worktree", exact: true }).click();
-  } else {
-    await window.getByRole("button", { name: "Local", exact: true }).click();
-  }
+  await window.getByRole("combobox", { name: "Thread environment" }).selectOption(environment);
   const startButton = window.getByRole("button", { name: "Start thread" });
   if (prompt) {
     await window.getByLabel("New thread prompt").fill(prompt);

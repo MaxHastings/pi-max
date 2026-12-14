@@ -217,8 +217,8 @@ async function expectNewThreadModelState(
   },
 ): Promise<void> {
   await expect(
-    window.getByRole("button", { name: expectations.activeModel }).first(),
-  ).toBeVisible();
+    window.locator(".new-thread__hint").getByRole("button", { name: /^Model:/ }),
+  ).toHaveAttribute("title", expectations.activeModel);
   await expectModelOptions(window, ".new-thread__hint", expectations);
 }
 

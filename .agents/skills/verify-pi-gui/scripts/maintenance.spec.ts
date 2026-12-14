@@ -231,8 +231,9 @@ test("maintenance: skills, pin, thread list, worktree, queued follow-ups", async
       // A thread still waiting for its title is also named "New thread" in Workspace grouping.
       await page.locator(".sidebar__new").click();
       await expect(page.getByLabel("Project direction", { exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Local", exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Worktree", exact: true })).toBeVisible();
+      await expect(
+        page.getByRole("combobox", { name: "Thread environment" }).locator("option"),
+      ).toHaveText(["Local", "Worktree"]);
       await checkpoint("worktree");
     });
     await close();

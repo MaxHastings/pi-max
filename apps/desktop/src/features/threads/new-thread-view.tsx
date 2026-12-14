@@ -342,24 +342,19 @@ function NewThreadConfiguration({
 }) {
   return (
     <div className="composer__hint new-thread__hint">
-      <div className="new-thread__environment-group">
-        <button
-          className={`new-thread__environment ${environment === "local" ? "new-thread__environment--active" : ""}`}
-          type="button"
-          onClick={() => onSelectEnvironment("local")}
-        >
-          <span>Local</span>
-        </button>
-        <button
-          className={`new-thread__environment ${environment === "worktree" ? "new-thread__environment--active" : ""}`}
-          type="button"
-          onClick={() => onSelectEnvironment("worktree")}
-        >
-          <span>Worktree</span>
-        </button>
-      </div>
-      <span className="new-thread__hint-separator">·</span>
+      <select
+        className="new-thread__environment-select"
+        aria-label="Thread environment"
+        value={environment}
+        onChange={(event) =>
+          onSelectEnvironment(event.currentTarget.value === "worktree" ? "worktree" : "local")
+        }
+      >
+        <option value="local">Local</option>
+        <option value="worktree">Worktree</option>
+      </select>
       <ModelSelector
+        showLabels
         runtime={runtime}
         provider={provider}
         modelId={modelId}

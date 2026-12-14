@@ -137,7 +137,8 @@ test("new thread hides the onboarding notice after picking a thread model", asyn
     await expect(dropdown).not.toContainText("GPT-5");
     await dropdown.getByRole("button", { name: /GPT-4o/ }).click();
 
-    await expect(modelBadge).toHaveText("openai:gpt-4o");
+    await expect(modelBadge).toHaveAccessibleName("Model: GPT-4o");
+    await expect(modelBadge).toHaveAttribute("title", "openai:gpt-4o");
     await expect(startButton).toBeEnabled();
     await expect(notice).toHaveCount(0);
 
@@ -392,6 +393,34 @@ test("save direction without modifying project instructions", async () => {
     await expect(direction).toHaveValue("");
     await picker.selectOption({ label: "direction-without-model" });
     await expect(direction).toHaveValue("Make notes shareable.");
+  } finally {
+    await app.close();
+  }
+});
+
+test("new thread labels the selected model and thinking level alongside the environment", async ({}, info) => {
+  const profile = await makeUserDataDir();
+  const agentDir = join(profile, "agent");
+  await seedAgentDir(agentDir);
+  const app = await launchDesktop(profile, {
+    agentDir,
+    initialWorkspaces: [await makeWorkspace("writing")],
+    testMode: "background",
+  });
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    const environment = page.getByRole("combobox", { name: "Thread environment" });
+    await expect(environment).toHaveValue("local");
+    await environment.selectOption("worktree");
+    await expect(environment).toHaveValue("worktree");
+    await environment.selectOption("local");
+    await expect(page.getByRole("button", { name: "Model: GPT-5", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Thinking: Medium" }).click();
+    await page.locator(".model-selector__dropdown").getByRole("button", { name: /^High/ }).click();
+    await expect(page.getByRole("button", { name: "Thinking: High" })).toBeVisible();
+    await expect(environment).toHaveValue("local");
+    await page.screenshot({ path: info.outputPath("controls.png"), scale: "css" });
   } finally {
     await app.close();
   }

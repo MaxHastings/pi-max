@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDownIcon } from "../../ui/icons";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import {
   buildModelOptions,
@@ -14,6 +15,7 @@ interface ModelSelectorProps {
   readonly thinkingLevel: string | undefined;
   readonly disabled?: boolean;
   readonly dropdownPlacement?: "above" | "below";
+  readonly showLabels?: boolean;
   readonly showEmptyModelControl?: boolean;
   readonly unselectedModelLabel?: string;
   readonly emptyModelLabel?: string;
@@ -31,6 +33,7 @@ export function ModelSelector({
   thinkingLevel,
   disabled,
   dropdownPlacement = "above",
+  showLabels = false,
   showEmptyModelControl = false,
   unselectedModelLabel = "Choose model",
   emptyModelLabel = "Choose model",
@@ -64,6 +67,11 @@ export function ModelSelector({
       : hasAvailableModelOptions
         ? unselectedModelLabel
         : emptyModelLabel;
+  const displayModel =
+    showLabels && provider && modelId
+      ? runtime?.models.find((model) => model.providerId === provider && model.modelId === modelId)
+          ?.label || modelId
+      : undefined;
   const noMatchingModels =
     hasAvailableModelOptions && modelFilter.trim().length > 0 && groupedModels.length === 0;
 
@@ -105,9 +113,19 @@ export function ModelSelector({
             className="model-selector__badge"
             type="button"
             disabled={disabled}
+            aria-expanded={open === "model"}
+            title={displayModel ? modelBadgeLabel : undefined}
             onClick={() => setOpen(open === "model" ? "none" : "model")}
           >
-            {modelBadgeLabel}
+            {displayModel ? (
+              <>
+                <span>Model:</span>
+                <span className="model-selector__value">{displayModel}</span>
+              </>
+            ) : (
+              modelBadgeLabel
+            )}
+            {showLabels && <ChevronDownIcon />}
           </button>
           {open === "model" ? (
             <div
@@ -169,9 +187,19 @@ export function ModelSelector({
             className="model-selector__badge"
             type="button"
             disabled={disabled}
+            aria-expanded={open === "thinking"}
             onClick={() => setOpen(open === "thinking" ? "none" : "thinking")}
           >
-            {thinkingLevel}
+            {showLabels ? (
+              <>
+                <span>Thinking:</span>
+                {THINKING_OPTIONS.find((option) => option.value === thinkingLevel)?.label ??
+                  (thinkingLevel === "off" ? "Off" : thinkingLevel)}
+                <ChevronDownIcon />
+              </>
+            ) : (
+              thinkingLevel
+            )}
           </button>
           {open === "thinking" ? (
             <div

@@ -113,8 +113,9 @@ test("creates and selects a worktree-backed workspace from the desktop UI", asyn
     await saveDirection.click();
     await expect(saveDirection).toBeDisabled();
 
-    await expect(window.getByRole("button", { name: "Local", exact: true })).toBeVisible();
-    await expect(window.getByRole("button", { name: "Worktree", exact: true })).toBeVisible();
+    await expect(
+      window.getByRole("combobox", { name: "Thread environment" }).locator("option"),
+    ).toHaveText(["Local", "Worktree"]);
 
     // Seed a thread in the existing permanent worktree so its direction editor is available.
     await createNamedThread(window, "Worktree direction", {
