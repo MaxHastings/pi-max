@@ -4,6 +4,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type Dispatch,
   type SetStateAction,
 } from "react";
@@ -14,6 +15,8 @@ import type {
 } from "../../../contracts/desktop-state";
 import type { ProjectSuggestionSource } from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
+import { PaneResizeHandle, type PaneWidthBounds } from "../../ui/pane-resize-handle";
+import { usePersistedPaneWidth } from "../../ui/use-persisted-pane-width";
 import { FileEditorPane } from "./file-editor-pane";
 import { FileExplorer, type FileExplorerHandle } from "./file-explorer";
 import {
@@ -23,6 +26,13 @@ import {
   openFileAtLine,
   type FileWorkbenchTabs,
 } from "./file-workbench-state";
+
+const FILE_EXPLORER_WIDTH_RANGE = { min: 140, max: 260 } as const;
+
+function fileExplorerBounds(_pane: HTMLElement, split: HTMLElement): PaneWidthBounds {
+  const max = Math.floor(Math.min(FILE_EXPLORER_WIDTH_RANGE.max, split.clientWidth * 0.5));
+  return { min: FILE_EXPLORER_WIDTH_RANGE.min, max };
+}
 
 interface FileWorkbenchProps {
   readonly api: PiDesktopApi;
@@ -48,6 +58,12 @@ export function FileWorkbench({
   const [listError, setListError] = useState<string | null>(null);
   const requestIdRef = useRef(0);
   const explorerRef = useRef<FileExplorerHandle>(null);
+  const [explorerWidth, setExplorerWidth] = usePersistedPaneWidth(
+    "pi-gui.file-explorer-width",
+    FILE_EXPLORER_WIDTH_RANGE,
+  );
+  const explorerWidthStyle: (CSSProperties & { "--file-explorer-width": string }) | undefined =
+    explorerWidth === undefined ? undefined : { "--file-explorer-width": `${explorerWidth}px` };
   const loadLineCounts = useCallback(
     (paths: readonly string[]) => api.getWorkspaceFileLineCounts(workspace.id, paths),
     [api, workspace.id],
@@ -111,6 +127,7 @@ export function FileWorkbench({
     <section
       className="side-panel file-workbench file-workbench--split"
       data-testid="file-workbench"
+      style={explorerWidthStyle}
     >
       <FileEditorPane
         key={workspace.id}
@@ -148,7 +165,17 @@ export function FileWorkbench({
         }
         onRefresh={() => refresh({ force: true })}
         onSelect={(path) => onTabsChange((current) => openFile(current, path))}
-      />
+      >
+        <PaneResizeHandle
+          className="file-explorer__resize-handle"
+          label="File explorer width"
+          controls="file-explorer"
+          edge="left"
+          bounds={fileExplorerBounds}
+          onResize={setExplorerWidth}
+          onReset={() => setExplorerWidth(undefined)}
+        />
+      </FileExplorer>
     </section>
   );
 }

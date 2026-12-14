@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
   type Ref,
 } from "react";
 import {
@@ -37,6 +38,7 @@ interface FileExplorerProps {
   readonly onSelect: (path: string) => void;
   readonly onSuggest: (path: string, kind: FileTreeNode["kind"], intent: WorkflowIntent) => void;
   readonly onRefresh: () => void;
+  readonly children?: ReactNode;
 }
 
 export function FileExplorer({
@@ -49,6 +51,7 @@ export function FileExplorer({
   onSelect,
   onRefresh,
   onSuggest,
+  children,
 }: FileExplorerProps) {
   const [filter, setFilter] = useState("");
   const [matchLimit, setMatchLimit] = useState(INITIAL_MATCH_LIMIT);
@@ -155,7 +158,13 @@ export function FileExplorer({
           : null;
 
   return (
-    <section className="file-explorer" data-testid="file-explorer" aria-label="File explorer">
+    <section
+      className="file-explorer"
+      id="file-explorer"
+      data-testid="file-explorer"
+      aria-label="File explorer"
+    >
+      {children}
       <div className="file-explorer__toolbar">
         <input
           aria-label="Filter files"
