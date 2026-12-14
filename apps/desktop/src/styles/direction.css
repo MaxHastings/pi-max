@@ -103,6 +103,7 @@
 }
 .direction-objectives textarea:focus {
   outline: none;
+  box-shadow: none;
 }
 .direction-objective:has(textarea:focus),
 .direction-thoughts:focus-within {
@@ -118,6 +119,19 @@
   flex-basis: 180px;
   min-height: 48px;
   max-height: 16vh;
+}
+@media (max-width: 700px) {
+  .direction-body[data-organized="true"] .project-goal-dialog__input {
+    max-height: 13vh;
+  }
+  .direction-thoughts {
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .direction-thoughts textarea {
+    flex-basis: calc(100% - 52px);
+    max-height: 12vh;
+  }
 }
 .direction-add svg,
 .direction-objective svg {

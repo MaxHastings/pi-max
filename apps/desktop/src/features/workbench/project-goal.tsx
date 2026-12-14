@@ -137,6 +137,7 @@ function WorkspaceGoalRow({ api, workspaceId, onSuggest }: GoalRowProps) {
       </button>
       {editing ? (
         <ProjectGoalDialog
+          inThread
           initial={editing}
           busy={busy}
           error={error}
@@ -157,6 +158,7 @@ function WorkspaceGoalRow({ api, workspaceId, onSuggest }: GoalRowProps) {
 
 export function ProjectGoalDialog({
   preview,
+  inThread = false,
   needsModel = false,
   initial,
   saved = initial,
@@ -170,6 +172,7 @@ export function ProjectGoalDialog({
   initial: DirectionDraft;
   saved?: DirectionDraft;
   preview?: DirectionDraft;
+  inThread?: boolean;
   needsModel?: boolean;
   busy: boolean;
   error: string;
@@ -218,10 +221,12 @@ export function ProjectGoalDialog({
           </div>
         </div>
         <p className="extension-dialog__body" id={descriptionId}>
-          {organized
-            ? "Refine new thoughts into objectives or add one in your own words."
-            : "Write freely. Refine separates distinct ideas into objectives you can focus on."}
-          {canDiscover && " Saving alone keeps the current suggestion."}
+          {needsModel
+            ? "Choose a model on New thread to refine. You can still type and save your own ideas."
+            : organized
+              ? "Refine new thoughts into objectives or add one in your own words."
+              : "Write freely. Refine separates distinct ideas into objectives you can focus on."}
+          {inThread && canDiscover && " Saving alone keeps the current suggestion."}
         </p>
       </header>
       <div className="direction-body" data-organized={organized}>

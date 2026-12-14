@@ -236,6 +236,12 @@ export function Objectives({
     setThoughts(text);
   }
   const group = useId();
+  const nextThought = useRef<HTMLTextAreaElement>(null);
+  // Adding or undoing a thought removes the button that held keyboard focus.
+  useLayoutEffect(() => {
+    if (document.activeElement !== document.body || editor.refining) return;
+    if (editor.previous?.thoughts || thoughts) nextThought.current?.focus();
+  }, [editor.previous, editor.refining, thoughts]);
   const list = useRef<HTMLDivElement>(null);
   const count = useRef(items.length);
   useLayoutEffect(() => {
@@ -349,6 +355,7 @@ export function Objectives({
       </div>
       <div className="direction-thoughts">
         <textarea
+          ref={nextThought}
           autoFocus={!items.length && !draft.completed?.length}
           aria-label="New thoughts"
           rows={2}

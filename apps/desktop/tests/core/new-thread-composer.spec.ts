@@ -120,6 +120,17 @@ test("new thread hides the onboarding notice after picking a thread model", asyn
 
     await window.getByTestId("new-thread-composer").fill("start a thread without a default");
     await expect(notice).toContainText("No default model set");
+    await window.getByRole("button", { name: "Expand project direction" }).click();
+    const modal = window.getByRole("dialog", { name: "Project direction" });
+    await expect(modal).toContainText("Choose a model");
+    await modal.getByRole("button", { name: "Add objective" }).click();
+    const note = modal.getByLabel("New thoughts", { exact: true });
+    await note.fill("Make setup work offline.");
+    await expect(modal.getByRole("button", { name: "Refine thoughts" })).toBeDisabled();
+    await modal.getByRole("button", { name: "Add as written" }).click();
+    await modal.getByRole("button", { name: "Undo" }).click();
+    await expect(note).toHaveValue("Make setup work offline.");
+    await modal.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(modelBadge).toHaveText("Pick a model");
     await expect(startButton).toBeDisabled();
 

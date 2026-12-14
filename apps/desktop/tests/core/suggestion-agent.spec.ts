@@ -2138,13 +2138,63 @@ test("Add objective lets the first thought be refined or kept as written", async
     await expect(modal.getByLabel("Project direction", { exact: true })).toHaveValue(aim);
     await button("Undo").click();
     await expect(thoughts).toHaveValue(note);
+    await expect(thoughts).toBeFocused();
     await button("Add as written").click();
+    await page.keyboard.type("another note");
+    await expect(thoughts).toHaveValue("another note");
+    await thoughts.fill("");
     await expect(first).toHaveValue(note);
     await button("Save direction").click();
     await page.getByRole("button", { name: "Edit project direction" }).click();
     await expect(first).toHaveValue(note);
     await expect(modal.getByLabel("Objective 2", { exact: true })).toHaveCount(0);
     expect(server.requests).toHaveLength(1);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("failed and duplicate refinements leave the written note and the chosen focus intact", async () => {
+  const { server, launch } = await setup((request) => ({
+    text: requestText(request).includes("fix seams")
+      ? '{"direction":"New","objectives":['
+      : "Measure GPU usage.",
+  }));
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Expand project direction" }).click();
+    const modal = page.getByRole("dialog", { name: "Project direction" });
+    const button = (name: string) => modal.getByRole("button", { name, exact: true });
+    const note = modal.getByLabel("New thoughts", { exact: true });
+    await button("Add objective").click();
+    await note.fill("Measure GPU usage.");
+    await button("Add as written").click();
+    const focus = modal.getByLabel("Focus on objective 1");
+    await focus.check();
+    for (const text of ["check performance", "fix seams"]) {
+      await note.fill(text);
+      await button("Refine thoughts").click();
+      await expect(modal.getByRole("alert")).toBeVisible();
+      await expect(note).toHaveValue(text);
+      await expect(focus).toBeChecked();
+      await expect(modal.getByLabel("Objective 2", { exact: true })).toHaveCount(0);
+    }
+    await button("Add as written").click();
+    await expect(modal.getByRole("alert")).toHaveCount(0);
+    await expect(modal.getByLabel("Objective 2", { exact: true })).toHaveValue("fix seams");
+    await expect(focus).toBeChecked();
+    // Dropping the Undo action on the first keystroke must not steal the remaining text.
+    await note.fill("An unrelated note");
+    await button("Remove objective 2").click();
+    const first = modal.getByLabel("Objective 1", { exact: true });
+    await first.press("End");
+    await page.keyboard.type(" Compare scenes.");
+    await expect(first).toHaveValue("Measure GPU usage. Compare scenes.");
+    await expect(note).toHaveValue("An unrelated note");
+    expect(server.requests).toHaveLength(2);
   } finally {
     await app.close();
     await server.close();
