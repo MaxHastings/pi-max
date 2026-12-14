@@ -1,7 +1,5 @@
 import {
   mergeRefinement,
-  refinementInput,
-  isRefinementUpdate,
   directionContext,
   readDirection,
 } from "../../contracts/project-direction";
@@ -36,21 +34,18 @@ test("directions live in the profile and reject stale writes", async () => {
 
 test("refinement preserves focus and unrelated objectives and rejects an invalid rewrite", () => {
   const draft = { text: "Fast notes", objectives: ["Stay offline", "Keep shortcuts"], focus: 1 };
-  const change = { id: 0, text: "Save locally" };
-  const reply = (...objectives: unknown[]) => JSON.stringify({ direction: draft.text, objectives });
-  expect(mergeRefinement(draft, reply(change, { text: "Export PDF" }))).toEqual({
-    ...draft,
-    objectives: ["Save locally", "Keep shortcuts", "Export PDF"],
-  });
-  for (const invalid of [
-    "plain text",
-    '{"direction":"truncated',
-    reply(),
-    reply(change, change),
-    reply({ ...change, id: 4 }),
-    reply({ text: " " }),
-  ]) {
-    expect(() => mergeRefinement(draft, invalid)).toThrow();
+  const reply = (...objectives: unknown[]) =>
+    JSON.stringify({ direction: "Other aim", objectives, remove: [1] });
+  expect(
+    mergeRefinement(draft, reply({ id: 0, text: "Export PDF" }, { text: "Export PDF" }), true),
+  ).toEqual({ ...draft, objectives: ["Stay offline", "Keep shortcuts", "Export PDF"] });
+  expect(mergeRefinement(draft, "Export PDF", true).objectives).toEqual([
+    "Stay offline",
+    "Keep shortcuts",
+    "Export PDF",
+  ]);
+  for (const invalid of ['{"direction":"truncated', reply(), reply({ text: " " })]) {
+    expect(() => mergeRefinement(draft, invalid, true)).toThrow();
   }
   expect(directionContext(draft)).toBe("Fast notes\n\nCurrent focus: Keep shortcuts");
   expect(() => readDirection({ ...draft, focus: -1 })).toThrow();
@@ -73,38 +68,9 @@ test("changing only the focus invalidates an old editor revision", async () => {
   expect(await readSuggestionProjectGoal(profile, project)).toEqual(focused);
 });
 
-test("only a person can drop or finish an objective, and completed work stays out of discovery", () => {
-  const initial = { text: "An editor", completed: ["History"] };
-  const draft = mergeRefinement(
-    initial,
-    JSON.stringify({
-      direction: initial.text,
-      objectives: [
-        { id: 0, text: "Search" },
-        { id: 1, text: "Tabs" },
-      ],
-    }),
-  );
-  expect(draft).toEqual({ ...initial, objectives: ["Search", "Tabs"] });
-  const request = (remove: unknown) =>
-    JSON.stringify({ direction: initial.text, objectives: [], remove });
-  expect(mergeRefinement(draft, request([1]))).toEqual({ ...draft, suggestedRemovals: [1] });
-  for (const invalid of [[2], [0, 0], [-1], ["1"], null, []])
-    expect(() => mergeRefinement(draft, request(invalid))).toThrow();
-  expect(
-    mergeRefinement(
-      draft,
-      JSON.stringify({ direction: draft.text, objectives: [{ id: 2, text: "Theme" }] }),
-    ).objectives,
-  ).toEqual(["Search", "Tabs", "Theme"]);
-  expect(
-    mergeRefinement(draft, JSON.stringify({ direction: draft.text, remove: [0] }))
-      .suggestedRemovals,
-  ).toEqual([0]);
-  const input = refinementInput(draft, "replace tabs");
-  expect(isRefinementUpdate(input)).toBe(true);
-  expect(isRefinementUpdate('{"direction":"rough idea"}')).toBe(false);
-  expect(input).not.toContain("History");
-  expect(directionContext(draft)).not.toContain("History");
+test("completed work stays out of discovery and survives refinement", () => {
+  const draft = { text: "Aim", completed: ["History"] };
+  expect(mergeRefinement(draft, "Search", true)).toEqual({ ...draft, objectives: ["Search"] });
+  expect(directionContext(draft)).toBe("Aim");
   expect(() => readDirection({ ...draft, completed: [false] })).toThrow();
 });

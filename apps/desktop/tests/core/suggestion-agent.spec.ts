@@ -1,4 +1,3 @@
-import { focusCheck } from "../../contracts/project-direction";
 import { execFileSync } from "node:child_process";
 import { link, mkdir, readFile, symlink, truncate, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -1935,16 +1934,15 @@ test("refine, focus, reopen and switch objectives without losing other ideas", a
   const first = "Save working drafts.";
   const second = "Add a quiet reading mode.";
   const revised = "Save working drafts offline.";
-  const notes = "Drafts should work offline too";
+  const notes = "also i want to exprt pdfs";
   const { server, launch } = await setup((request) => {
     const text = requestText(request);
     if (!text.startsWith("<project_direction_draft>")) return { text: response };
+    if (text.includes(notes)) return { text: "Export PDF files." };
     return {
       text: JSON.stringify({
         direction: aim,
-        objectives: text.includes(notes)
-          ? [{ id: 0, text: revised }]
-          : [{ text: first }, { text: second }],
+        objectives: [{ text: first }, { text: second }],
       }),
     };
   });
@@ -1960,15 +1958,22 @@ test("refine, focus, reopen and switch objectives without losing other ideas", a
       .fill("An editor for writers. Save drafts, and give me a quiet reading mode.");
     await refine();
     await dialog().getByLabel("Focus on objective 2").check();
-    await dialog().getByLabel("New thoughts").fill(notes);
+    await dialog().getByLabel("New thoughts", { exact: true }).fill(notes);
     await refine();
-    await expect(dialog().getByLabel("Objective 1", { exact: true })).toHaveValue(revised);
+    await expect(dialog().getByLabel("Objective 3", { exact: true })).toHaveValue(
+      "Export PDF files.",
+    );
     await expect(dialog().getByLabel("Focus on objective 2")).toBeChecked();
     await dialog().getByRole("button", { name: "Undo" }).click();
-    await expect(dialog().getByLabel("New thoughts")).toHaveValue(notes);
+    await expect(dialog().getByLabel("New thoughts", { exact: true })).toHaveValue(notes);
     await expect(dialog().getByLabel("Objective 1", { exact: true })).toHaveValue(first);
     await refine();
-    await expect(dialog().getByLabel("Objective 1", { exact: true })).toHaveValue(revised);
+    await expect(dialog().getByLabel("Objective 3", { exact: true })).toHaveValue(
+      "Export PDF files.",
+    );
+    expect(requestText(server.requests.at(-1)!)).not.toContain(first);
+    await dialog().getByLabel("Objective 1", { exact: true }).fill(revised);
+    await dialog().getByLabel("Mark objective 3 complete").click();
     await page.screenshot({ path: info.outputPath("organized.png") });
     await dialog().getByRole("button", { name: "Save & Build" }).click();
     await expect
@@ -1993,8 +1998,6 @@ test("refine, focus, reopen and switch objectives without losing other ideas", a
       .poll(() => requestText(server.requests.at(-1)!))
       .toBe(
         DEFAULT_SUGGESTION_PROMPTS.maintain +
-          "\n\n" +
-          focusCheck +
           "\n\nProject direction: " +
           aim +
           "\n\nCurrent focus: " +
@@ -2003,9 +2006,14 @@ test("refine, focus, reopen and switch objectives without losing other ideas", a
     await expect(page.getByRole("button", { name: "Try this", exact: true })).toBeEnabled();
     await openNewThreadSurface(page);
     await expect(picker).toHaveValue("0");
-    await expect(page.getByLabel("New thoughts")).toHaveCount(0);
+    await expect(page.getByLabel("New thoughts", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Edit project direction" }).click();
     await expect(dialog().getByLabel("Focus on objective 1")).toBeChecked();
+    await dialog().getByText("Completed (1)").click();
+    await dialog().getByRole("button", { name: "Reopen" }).click();
+    await expect(dialog().getByLabel("Objective 3", { exact: true })).toHaveValue(
+      "Export PDF files.",
+    );
     await dialog().getByRole("button", { name: "Cancel" }).click();
     await picker.selectOption({ label: "Let Pi choose" });
     await expect(picker).toHaveValue("");
@@ -2023,13 +2031,11 @@ test("refine, focus, reopen and switch objectives without losing other ideas", a
 
 test("a new thread opens multiple ideas in a reversible editor and keeps the home compact", async ({}, info) => {
   const rough = "Make a writing app. Save locally and add dark mode.";
-  const { server, launch } = await setup((request) => ({
-    text: requestText(request).includes("forget dark mode")
-      ? JSON.stringify({ direction: "Make a writing app.", objectives: [], remove: [1] })
-      : JSON.stringify({
-          direction: "Make a writing app.",
-          objectives: [{ text: "Save locally" }, { text: "Dark mode" }],
-        }),
+  const { server, launch } = await setup(() => ({
+    text: JSON.stringify({
+      direction: "Make a writing app.",
+      objectives: [{ text: "Save locally" }, { text: "Dark mode" }],
+    }),
   }));
   const app = await launch();
   try {
@@ -2046,12 +2052,6 @@ test("a new thread opens multiple ideas in a reversible editor and keeps the hom
     await expect(field).toHaveValue(rough);
     await page.getByRole("button", { name: "Refine direction" }).click();
     await modal.getByLabel("Focus on objective 2").check();
-    await modal.getByLabel("New thoughts").fill("forget dark mode");
-    await modal.getByRole("button", { name: "Refine direction" }).click();
-    await expect(modal.getByText("Remove?", { exact: true })).toBeVisible();
-    await expect(modal.getByRole("button", { name: "Save direction" })).toBeDisabled();
-    await modal.getByRole("button", { name: "Keep", exact: true }).click();
-    await expect(modal.getByLabel("Focus on objective 2")).toBeChecked();
     await modal.getByLabel("Remove objective 1").click();
     await expect(modal.getByLabel("Focus on objective 1")).toBeChecked();
     await modal.getByRole("button", { name: "Undo" }).click();
@@ -2062,57 +2062,7 @@ test("a new thread opens multiple ideas in a reversible editor and keeps the hom
     await expect(page.getByRole("textbox")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Save direction" })).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("home.png"), scale: "css" });
-    expect(server.requests).toHaveLength(3);
-  } finally {
-    await app.close();
-    await server.close();
-  }
-});
-
-test("a focused Maintain read offers reversible completion", async () => {
-  const evidence = "Appears satisfied: feature.ts exports feature as true.";
-  let reads = false;
-  const { server, launch } = await setup((request) => {
-    if (reads && request.messages.at(-1)?.role !== "tool")
-      return { tool: "read", args: { path: "feature.ts" } };
-    return { text: evidence };
-  });
-  let app = await launch();
-  try {
-    let page = await app.firstWindow();
-    await createNamedThread(page, "Focus");
-    const dialog = () => page.getByRole("dialog", { name: "Project direction" });
-    const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
-    await click("Set project direction");
-    await dialog().getByLabel("Project direction", { exact: true }).fill("Ship features");
-    await click("Add objective");
-    await dialog().getByLabel("Objective 1", { exact: true }).fill("Export feature as true");
-    await dialog().getByLabel("Focus on objective 1").check();
-    await click("Save & Maintain");
-    await expect(page.getByText(evidence, { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Review completion" })).toHaveCount(0);
-    reads = true;
-    await click("Maintain");
-    await click("Review completion");
-    await expect(dialog()).toContainText("feature.ts exports feature as true");
-    await click("Keep working");
-    await expect(page.getByLabel("Current focus")).toHaveValue("0");
-    await click("Maintain");
-    await click("Review completion");
-    await click("Mark complete");
-    await click("Save direction");
-    await expect(page.getByLabel("Current focus")).toHaveCount(0);
-    await app.close();
-    app = await launch();
-    page = await app.firstWindow();
-    await click("Edit project direction");
-    await dialog().getByText("Completed (1)").click();
-    await click("Reopen");
-    await expect(dialog().getByLabel("Objective 1", { exact: true })).toHaveValue(
-      "Export feature as true",
-    );
-    await click("Save direction");
-    await expect(page.getByLabel("Current focus")).toHaveValue("");
+    expect(server.requests).toHaveLength(2);
   } finally {
     await app.close();
     await server.close();

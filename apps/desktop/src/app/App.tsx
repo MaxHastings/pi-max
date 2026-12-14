@@ -1152,7 +1152,6 @@ export default function App() {
                     <GoalRow
                       api={api}
                       workspaceId={selectedWorkspace.id}
-                      completion={suggestions.completion}
                       onSuggest={ready ? suggestions.onSuggest : undefined}
                     />
                     {showSchemaSkewNotice && (

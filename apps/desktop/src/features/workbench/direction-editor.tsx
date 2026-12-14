@@ -3,7 +3,6 @@ import {
   mergeRefinement,
   sameDirection,
   readDirection,
-  refinementInput,
   type DirectionDraft,
 } from "../../../contracts/project-direction";
 import { CheckIcon, CloseIcon, PlusIcon, SparkIcon } from "../../ui/icons";
@@ -17,12 +16,10 @@ export function useDirectionEditor(
   const [previous, setPrevious] = useState<{ draft: DirectionDraft; thoughts: string } | undefined>(
     preview ? { draft: readDirection(initial), thoughts: "" } : undefined,
   );
-  const [removals, setRemovals] = useState<number[]>([]);
   const [refining, setRefining] = useState(false);
   const [error, setError] = useState("");
 
   function reset(next: DirectionDraft) {
-    setRemovals([]);
     setDraft(readDirection(next));
     setThoughts("");
     setPrevious(undefined);
@@ -39,11 +36,11 @@ export function useDirectionEditor(
   ) {
     setRefining(true);
     setError("");
-    request(refinementInput(draft, thoughts))
+    request(thoughts.trim() || draft.text)
       .then((reply) => {
         setRefining(false);
-        const { suggestedRemovals = [], ...next } = mergeRefinement(draft, reply);
-        if (!suggestedRemovals.length && sameDirection(next, draft)) {
+        const next = mergeRefinement(draft, reply, Boolean(thoughts.trim()));
+        if (sameDirection(next, draft)) {
           if (thoughts.trim())
             setError("Pi returned the same direction. Your thoughts are still here.");
           return;
@@ -53,7 +50,6 @@ export function useDirectionEditor(
           return;
         }
         setPrevious({ draft, thoughts });
-        setRemovals(suggestedRemovals);
         setDraft(next);
         setThoughts("");
       })
@@ -78,7 +74,6 @@ export function useDirectionEditor(
   }
   function remove(index: number, complete = false) {
     const item = draft.objectives?.[index];
-    setRemovals(removals.filter((i) => i !== index).map((i) => (i > index ? i - 1 : i)));
     const focus = draft.focus;
     setPrevious({ draft, thoughts });
     setDraft({
@@ -94,7 +89,6 @@ export function useDirectionEditor(
   }
   function undo() {
     if (!previous) return;
-    setRemovals([]);
     edit(previous.draft);
     setThoughts(previous.thoughts);
   }
@@ -108,15 +102,13 @@ export function useDirectionEditor(
     error,
     remove,
     reopen,
-    removals,
-    keep: (index: number) => setRemovals(removals.filter((i) => i !== index)),
     selectFocus: (focus?: number) => setDraft({ ...draft, focus }),
     previous,
     undo,
     thoughts,
     setThoughts,
     valid,
-    ready: valid && !removals.length && !thoughts.trim(),
+    ready: valid && !thoughts.trim(),
     hasContent: Boolean(draft.text.trim() || draft.objectives?.length),
   };
 }
@@ -152,8 +144,9 @@ export function RefineControls({
         disabled={
           disabled ||
           !editor.valid ||
-          editor.removals.length > 0 ||
-          (!editor.hasContent && !editor.thoughts.trim())
+          (!editor.thoughts.trim() &&
+            (!editor.hasContent ||
+              Boolean(editor.draft.objectives?.length || editor.draft.completed?.length)))
         }
         onClick={() => editor.refine(request, onOrganized)}
       >
@@ -208,6 +201,13 @@ export function Objectives({
 }) {
   const { draft, edit, thoughts, setThoughts } = editor;
   const items = draft.objectives ?? [];
+  function updateItem(index: number, text: string) {
+    edit({ ...draft, objectives: items.map((item, i) => (i === index ? text : item)) });
+  }
+  function updateThoughts(text: string) {
+    edit(draft);
+    setThoughts(text);
+  }
   const group = useId();
 
   if (!items.length && !thoughts && !draft.completed?.length)
@@ -259,46 +259,27 @@ export function Objectives({
             placeholder="What would you like to achieve?"
             value={item}
             disabled={disabled}
-            onChange={(e) =>
-              edit({
-                ...draft,
-                objectives: items.map((value, i) => (index === i ? e.target.value : value)),
-              })
-            }
+            onChange={(e) => updateItem(index, e.target.value)}
           />
-          {editor.removals.includes(index) ? (
-            <>
-              <strong>Remove?</strong>
-              <button
-                type="button"
-                className="button button--ghost"
-                disabled={disabled}
-                onClick={() => editor.keep(index)}
-              >
-                Keep
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="icon-button"
-              title="Mark complete"
-              aria-label={`Mark objective ${index + 1} complete`}
-              disabled={disabled || !item.trim()}
-              onClick={() => editor.remove(index, true)}
-            >
-              <CheckIcon />
-            </button>
-          )}
+          <button
+            type="button"
+            className="icon-button"
+            title="Mark complete"
+            aria-label={`Mark objective ${index + 1} complete`}
+            disabled={disabled || !item.trim()}
+            onClick={() => editor.remove(index, true)}
+          >
+            <CheckIcon />
+          </button>
           <button
             title="Remove"
-            className={editor.removals.includes(index) ? "button button--secondary" : "icon-button"}
+            className="icon-button"
             type="button"
             aria-label={`Remove objective ${index + 1}`}
             disabled={disabled}
             onClick={() => editor.remove(index)}
           >
-            {editor.removals.includes(index) ? "Remove" : <CloseIcon />}
+            <CloseIcon />
           </button>
         </div>
       ))}
@@ -306,13 +287,10 @@ export function Objectives({
         <textarea
           aria-label="New thoughts"
           rows={2}
-          placeholder="What’s on your mind? Add ideas or tell Pi what changed."
+          placeholder="What’s on your mind? Refine to add new ideas."
           disabled={disabled}
           value={thoughts}
-          onChange={(e) => {
-            edit(draft);
-            setThoughts(e.target.value);
-          }}
+          onChange={(e) => updateThoughts(e.target.value)}
         />
         <RefineControls editor={editor} disabled={disabled || needsModel} request={request} />
       </div>

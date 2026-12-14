@@ -6,7 +6,6 @@ import type {
 } from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import {
-  SUGGESTION_MESSAGE_TAGS,
   discoveryReference,
   latestSuggestionTurn,
   suggestedTask,
@@ -14,37 +13,6 @@ import {
 } from "../../../contracts/suggestion-turn";
 import type { TimelineTranscriptItem } from "../../../contracts/timeline-types";
 import { TaskDraft } from "./task-draft";
-
-function focusEvidence(
-  turn: ReturnType<typeof latestSuggestionTurn>,
-  transcript: readonly TimelineTranscriptItem[],
-) {
-  if (
-    !turn?.reply ||
-    turn.retry ||
-    turn.preparedTask ||
-    turn.tag !== SUGGESTION_MESSAGE_TAGS.maintain
-  )
-    return;
-  const reply = turn.reply.text.trim();
-  if (/^\s*Task:/im.test(reply)) return;
-  const evidence = /(?:^|\n)Appears satisfied: (.+)$/i.exec(reply)?.[1];
-  if (!evidence) return;
-  const start = transcript.indexOf(turn.prompt);
-  for (const item of transcript.slice(start + 1, transcript.indexOf(turn.reply))) {
-    if (item.kind !== "tool" || item.status !== "success" || item.toolName !== "read") continue;
-    const input = item.input;
-    if (
-      input &&
-      typeof input === "object" &&
-      "path" in input &&
-      typeof input.path === "string" &&
-      input.path &&
-      evidence.includes(input.path.replace(/^\.\//, ""))
-    )
-      return { id: turn.reply.id, prompt: turn.prompt.text, evidence };
-  }
-}
 
 interface Draft {
   readonly target: PrepareTaskDraftInput;
@@ -179,10 +147,6 @@ export function useSuggestionActions(
   );
   const canRetry = active && !session?.archivedAt && !running && !waiting && !draft;
   const onSuggest = active && !session?.archivedAt && !running && !draft ? open : undefined;
-  const completion =
-    onSuggest && !waiting && outcome === "completed"
-      ? focusEvidence(suggestion, transcript)
-      : undefined;
   const proposal = useMemo(() => {
     const task = suggestedTask(suggestion);
     if (!task || !onSuggest || waiting) return;
@@ -200,8 +164,7 @@ export function useSuggestionActions(
     open,
     onSuggest,
     proposal,
-    completion,
-    suggestion: proposal || completion ? undefined : suggestion,
+    suggestion: proposal ? undefined : suggestion,
     pending: waiting,
     error: failure?.key === key ? failure?.detail : undefined,
     taskEditor:

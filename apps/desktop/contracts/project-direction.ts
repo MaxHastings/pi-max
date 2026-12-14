@@ -59,112 +59,45 @@ export function directionContext({ text, objectives, focus }: DirectionDraft) {
   return [text, work].filter(Boolean).join("\n\n");
 }
 
-export function refinementInput(draft: DirectionDraft, thoughts: string) {
-  if (!draft.objectives?.length && !thoughts.trim()) return draft.text;
-  return JSON.stringify({
-    direction: draft.text,
-    existing: (draft.objectives ?? []).map((text, id) => ({ id, text })),
-    thoughts: thoughts.trim(),
-  });
-}
-
-export function isRefinementUpdate(text: string) {
-  if (!text.trimStart().startsWith("{")) return false;
-  try {
-    const input: unknown = JSON.parse(text);
-    return (
-      !!input &&
-      typeof input === "object" &&
-      "existing" in input &&
-      Array.isArray(input.existing) &&
-      "thoughts" in input &&
-      typeof input.thoughts === "string"
-    );
-  } catch {
-    return false;
-  }
-}
-
-// The model may update individual objectives, but only the user can remove or focus one.
+// Only the new text is sent for refinement. The response has no authority
+// over the existing list, even if the model invents ids or removal instructions.
 export function mergeRefinement(
   draft: DirectionDraft,
   reply: string,
-): DirectionDraft & { suggestedRemovals?: number[] } {
+  adding = false,
+): DirectionDraft {
   const raw = reply.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1");
-  if (
-    !draft.objectives?.length &&
-    !raw.startsWith("{") &&
-    !raw.startsWith("[") &&
-    !raw.startsWith("```")
-  )
-    return readDirection({ ...draft, text: objective(raw) });
-  const error = new Error("Pi couldn’t organize these ideas. Your draft is unchanged.");
-  let result: unknown;
-  try {
-    result = JSON.parse(raw);
-  } catch {
-    throw error;
-  }
-  if (
-    !result ||
-    typeof result !== "object" ||
-    !("direction" in result) ||
-    typeof result.direction !== "string" ||
-    (!("objectives" in result) && !("remove" in result))
-  )
-    throw error;
-  const objectives = "objectives" in result ? result.objectives : [];
-  if (!Array.isArray(objectives)) throw error;
-  const items = [...(draft.objectives ?? [])];
-  const changed = new Set<number>();
-  for (const item of objectives as unknown[]) {
-    if (!item || typeof item !== "object" || !("text" in item)) throw error;
-    const text = objective(item.text);
-    if (draft.objectives?.length && "id" in item && item.id !== null) {
-      const id = item.id;
-      // Some models number new entries consecutively even when asked to omit ids.
-      // Only the exact next index is unambiguously an append.
-      if (id === items.length && !items.includes(text)) {
-        items.push(text);
-        continue;
-      }
+  let direction: string;
+  let ideas: string[] = [];
+  if (/^[{[`]/.test(raw)) {
+    try {
+      const result: unknown = JSON.parse(raw);
       if (
-        typeof id !== "number" ||
-        !Number.isInteger(id) ||
-        !draft.objectives?.[id] ||
-        changed.has(id)
+        !result ||
+        typeof result !== "object" ||
+        !("direction" in result) ||
+        typeof result.direction !== "string" ||
+        !("objectives" in result) ||
+        !Array.isArray(result.objectives) ||
+        !result.objectives.length
       )
-        throw error;
-      changed.add(id);
-      items[id] = text;
-    } else if (!items.includes(text)) items.push(text);
-  }
-  const removals: number[] = [];
-  if ("remove" in result) {
-    if (!Array.isArray(result.remove)) throw error;
-    for (const id of result.remove as unknown[]) {
-      if (
-        typeof id !== "number" ||
-        !Number.isInteger(id) ||
-        !draft.objectives?.[id] ||
-        removals.includes(id)
-      )
-        throw error;
-      items[id] = draft.objectives[id];
-      removals.push(id);
+        throw new Error();
+      direction = result.direction.trim();
+      ideas = result.objectives.map((item: unknown) =>
+        objective(item && typeof item === "object" && "text" in item ? item.text : undefined),
+      );
+    } catch {
+      throw new Error("Pi couldn’t organize these ideas. Your draft is unchanged.");
     }
+  } else {
+    direction = objective(raw);
+    if (adding) ideas.push(direction);
   }
-  if (!objectives.length && !removals.length) throw error;
-  return {
-    ...(removals.length ? { suggestedRemovals: removals } : {}),
-    ...readDirection({
-      completed: draft.completed,
-      text: result.direction.trim() || draft.text,
-      objectives: items,
-      focus: draft.focus,
-    }),
-  };
+  const items = [...(draft.objectives ?? [])];
+  for (const idea of ideas) if (!items.includes(idea)) items.push(idea);
+  return readDirection({
+    ...draft,
+    text: adding ? draft.text : direction || draft.text,
+    objectives: items,
+  });
 }
-
-export const focusCheck =
-  'For this focused check, use read to inspect the relevant files. Only if every part of the current focus is already demonstrated, reply with one line beginning "Appears satisfied: " citing the file path and specific evidence. No task in that case. Missing checks, partial results or subjective judgments need further review instead.';

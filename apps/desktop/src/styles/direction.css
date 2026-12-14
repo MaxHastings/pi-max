@@ -111,15 +111,6 @@
   font-size: 13px;
   margin: 6px 0;
 }
-.direction-objectives__heading span,
-.direction-evidence {
+.direction-objectives__heading span {
   overflow-wrap: anywhere;
-}
-.direction-evidence {
-  padding: 12px;
-  border-radius: var(--radius-lg);
-  background: var(--surface-muted);
-}
-.direction-evidence p {
-  margin: 8px 0;
 }

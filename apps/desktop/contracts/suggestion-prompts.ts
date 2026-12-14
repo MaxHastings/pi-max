@@ -1,4 +1,3 @@
-import { isRefinementUpdate } from "./project-direction";
 import type { SessionTranscriptRole } from "@pi-gui/session-driver";
 import { CREATED_TASK_TAG } from "./code-suggestion";
 
@@ -126,17 +125,11 @@ export function taskTitle(text: string): string {
   return (boundary > 45 ? prefix.slice(0, boundary) : prefix).trimEnd() + "…";
 }
 
-export function directionInstruction(prompt: string, draft = ""): string {
+export function directionInstruction(prompt: string): string {
   return [
     prompt.trim(),
     "Clean up the draft in its language. Preserve details including where, when, constraints and priorities. Keep related details together. Turn questions into investigation objectives only. Never answer them, assume a cause, or infer permission to make a change.",
-    isRefinementUpdate(draft)
-      ? [
-          "You are editing a saved list. Read thoughts as the requested change. Output only a JSON object containing direction and objectives. Copy direction exactly unless the shared purpose changes. Keep all unrelated items by leaving them OUT of your response. If thoughts is empty, polish the existing items in place.",
-          'To add: {"direction":"same aim","objectives":[{"text":"new outcome"}]}. To clarify an existing item: {"direction":"same aim","objectives":[{"id":0,"text":"revised outcome"}]}. Copy the exact numeric id from existing. Do not renumber.',
-          'Only for an explicit cancellation: {"direction":"same aim","objectives":[],"remove":[0]}. The remove array contains ONLY ids to discard. Never list ids to keep. Omit remove entirely for a change of priority.',
-        ].join(" ")
-      : 'For a single plain goal, return revised plain text. For several independent goals, return only JSON: {"direction":"short shared purpose","objectives":[{"text":"first outcome"},{"text":"second outcome"}]}. The direction should still apply after any one goal is dropped. Put features in objectives only.',
+    'For one request, return only a clear rewrite in plain text. For multiple independent requests, return only JSON: {"direction":"short shared purpose","objectives":[{"text":"first outcome"},{"text":"second outcome"}]}. Keep each objective self-contained. Put specific features in objectives only.',
   ].join("\n\n");
 }
 

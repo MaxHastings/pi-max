@@ -1,4 +1,4 @@
-import { directionContext, focusCheck } from "../../contracts/project-direction";
+import { directionContext } from "../../contracts/project-direction";
 import {
   approvedTask,
   taskInstruction,
@@ -1007,7 +1007,7 @@ export class DesktopAppStore {
     const refined = (
       await this.driver.runtimeSupervisor.completeText(workspace, {
         text: wrapProjectDirectionDraft(text),
-        systemPrompt: directionInstruction(this.state.suggestionPrompts["refine-direction"], text),
+        systemPrompt: directionInstruction(this.state.suggestionPrompts["refine-direction"]),
         model: { provider, modelId },
         signal,
       })
@@ -1193,9 +1193,7 @@ export class DesktopAppStore {
           "discovery",
         );
         prompt = assembleSuggestionMessage(
-          intent === "maintain" && goal.focus !== undefined && !reference
-            ? settings[intent].trim() + "\n\n" + focusCheck
-            : settings[intent],
+          settings[intent],
           directionContext(goal),
           reference ? [reference] : [],
         );
