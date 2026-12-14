@@ -165,3 +165,6 @@ export function mergeRefinement(
     }),
   };
 }
+
+export const focusCheck =
+  'For this focused check, use read to inspect the relevant files. Only if every part of the current focus is already demonstrated, reply with one line beginning "Appears satisfied: " citing the file path and specific evidence. No task in that case. Missing checks, partial results or subjective judgments need further review instead.';

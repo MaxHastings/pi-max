@@ -6,6 +6,8 @@ import type {
 } from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import {
+  directionContext,
+  focusCheck,
   readDirection,
   sameDirection,
   type DirectionDraft,
@@ -18,6 +20,7 @@ export const suggestionGoalChanges = new EventTarget();
 const GOAL_COLLAPSED = "pi-gui:goal-collapsed";
 
 interface GoalRowProps {
+  readonly completion?: { id: string; prompt: string; evidence: string };
   readonly api: PiDesktopApi;
   readonly workspaceId: string;
   readonly onSuggest?: (source: ProjectSuggestionSource) => void;
@@ -27,7 +30,17 @@ export function GoalRow(props: GoalRowProps) {
   return <WorkspaceGoalRow key={props.workspaceId} {...props} />;
 }
 
-function WorkspaceGoalRow({ api, workspaceId, onSuggest }: GoalRowProps) {
+function WorkspaceGoalRow({ api, workspaceId, onSuggest, completion }: GoalRowProps) {
+  const [dismissed, setDismissed] = useState<string>();
+  function evidenceFor(value?: DirectionDraft) {
+    if (
+      completion &&
+      completion.id !== dismissed &&
+      value?.focus !== undefined &&
+      completion.prompt.endsWith(focusCheck + "\n\nProject direction: " + directionContext(value))
+    )
+      return completion.evidence;
+  }
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(GOAL_COLLAPSED) === "true";
@@ -126,6 +139,16 @@ function WorkspaceGoalRow({ api, workspaceId, onSuggest }: GoalRowProps) {
       {goal && !collapsed && (
         <FocusPicker draft={goal} disabled={busy} onChange={(focus) => save({ ...goal, focus })} />
       )}
+      {evidenceFor(goal) && !collapsed && (
+        <button
+          type="button"
+          className="button button--secondary"
+          disabled={busy}
+          onClick={openEditor}
+        >
+          Review completion
+        </button>
+      )}
       <button
         className="icon-button thread-goal__toggle"
         type="button"
@@ -138,6 +161,11 @@ function WorkspaceGoalRow({ api, workspaceId, onSuggest }: GoalRowProps) {
       {editing ? (
         <ProjectGoalDialog
           initial={editing}
+          evidence={evidenceFor(editing)}
+          onKeep={() => {
+            setDismissed(completion?.id);
+            setEditing(undefined);
+          }}
           busy={busy}
           error={error}
           onClose={() => {
@@ -157,6 +185,8 @@ function WorkspaceGoalRow({ api, workspaceId, onSuggest }: GoalRowProps) {
 
 export function ProjectGoalDialog({
   preview,
+  evidence,
+  onKeep,
   needsModel = false,
   initial,
   saved = initial,
@@ -170,6 +200,8 @@ export function ProjectGoalDialog({
   initial: DirectionDraft;
   saved?: DirectionDraft;
   preview?: DirectionDraft;
+  evidence?: string;
+  onKeep?: () => void;
   needsModel?: boolean;
   busy: boolean;
   error: string;
@@ -184,6 +216,7 @@ export function ProjectGoalDialog({
   const editor = useDirectionEditor(initial, preview);
   const { draft, refining } = editor;
   const disabled = busy || refining;
+  const focus = draft.focus;
   const organized = Boolean(draft.objectives?.length || draft.completed?.length || editor.thoughts);
   const canSave = editor.ready && !sameDirection(saved, draft);
   useEffect(() => {
@@ -234,6 +267,28 @@ export function ProjectGoalDialog({
           onChange={(event) => editor.edit({ ...draft, text: event.target.value })}
           ref={input}
         />
+        {evidence && focus !== undefined && sameDirection(initial, draft) && !editor.thoughts && (
+          <div className="direction-evidence">
+            <strong>Last Maintain check · {draft.objectives?.[focus]}</strong>
+            <p>{evidence}</p>
+            <button
+              type="button"
+              className="button button--secondary"
+              disabled={disabled}
+              onClick={() => editor.remove(focus, true)}
+            >
+              Mark complete
+            </button>
+            <button
+              type="button"
+              className="button button--ghost"
+              disabled={disabled}
+              onClick={onKeep}
+            >
+              Keep working
+            </button>
+          </div>
+        )}
         <Objectives
           editor={editor}
           disabled={disabled}

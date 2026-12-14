@@ -1,4 +1,4 @@
-import { directionContext } from "../../contracts/project-direction";
+import { directionContext, focusCheck } from "../../contracts/project-direction";
 import {
   approvedTask,
   taskInstruction,
@@ -1193,7 +1193,9 @@ export class DesktopAppStore {
           "discovery",
         );
         prompt = assembleSuggestionMessage(
-          settings[intent],
+          intent === "maintain" && goal.focus !== undefined && !reference
+            ? settings[intent].trim() + "\n\n" + focusCheck
+            : settings[intent],
           directionContext(goal),
           reference ? [reference] : [],
         );
