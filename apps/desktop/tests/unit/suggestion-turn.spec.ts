@@ -182,10 +182,35 @@ test("structured Decision blocks parse cleanly and reject malformed or mixed rep
   expect(suggestedDecision(turn(mixed))).toBeUndefined();
   expect(suggestedTask(turn(mixed))).toBeUndefined();
 
+  const withSignoff = [
+    "Observed a collision between the direction and the existing Rust crate.",
+    "",
+    "Decision: Is the product a calculator or a web chess app? Evidence: Only Rust chess code exists.",
+    "- Web chess app (Recommended) — Matches existing code.",
+    "- Calculator web app — Starts fresh.",
+    "",
+    "Please answer above and I'll propose a single, complete implementation step.",
+  ].join("\n");
+  expect(suggestedDecision(turn(withSignoff))).toEqual({
+    messageId: "assistant",
+    audit: "Observed a collision between the direction and the existing Rust crate.",
+    forks: [
+      {
+        question: "Is the product a calculator or a web chess app?",
+        evidence: "Only Rust chess code exists.",
+        options: [
+          { label: "Web chess app", tradeoff: "Matches existing code.", recommended: true },
+          { label: "Calculator web app", tradeoff: "Starts fresh." },
+        ],
+      },
+    ],
+  });
+
   for (const invalid of [
     "Decision: Only one option?\n- Just one — Not a fork.",
     "Decision: Duplicate?\n- Same — A.\n- same — B.",
-    "Decision: Trailing prose?\n- A — One.\n- B — Two.\nSome extra essay line.",
+    "Decision: Trailing prose without blank line?\n- A — One.\n- B — Two.\nSome extra essay line.",
+    "Decision: Multi-line trailing essay?\n- A — One.\n- B — Two.\n\nLine one.\nLine two.",
     "Decision: Code fence?\n- A — ```ts```.\n- B — Clean.",
     "Decision: 1?\n- A\n- B\nDecision: 2?\n- A\n- B\nDecision: 3?\n- A\n- B\nDecision: 4?\n- A\n- B",
   ]) {

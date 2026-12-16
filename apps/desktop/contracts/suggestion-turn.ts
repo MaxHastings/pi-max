@@ -222,6 +222,8 @@ export function suggestedDecision(
 
   const forks: DecisionFork[] = [];
   let current: { question: string; evidence?: string; options: DecisionOption[] } | undefined;
+  let sawBlankSinceLastContent = false;
+  let sawTrailingSignoff = false;
 
   const flush = () => {
     if (!current) return true;
@@ -243,15 +245,31 @@ export function suggestedDecision(
 
   for (const rawLine of blockLines) {
     const line = rawLine.trim();
-    if (!line) continue;
+    if (!line) {
+      sawBlankSinceLastContent = true;
+      continue;
+    }
+    if (sawTrailingSignoff) return;
     const header = DECISION_HEADER.exec(line);
     if (header) {
       if (!flush()) return;
-      const question = stripOuterBold(header[1] ?? "")
+      const rawQuestion = header[1] ?? "";
+      const inlineEvidence = /\s+\*{0,2}Evidence:\*{0,2}[ \t]+(.+)$/i.exec(rawQuestion);
+      const question = stripOuterBold(
+        inlineEvidence ? rawQuestion.slice(0, inlineEvidence.index) : rawQuestion,
+      )
         .replace(/\*+$/, "")
         .trim();
-      if (!question || question.length > 500) return;
-      current = { question, options: [] };
+      const evidence = inlineEvidence
+        ? stripOuterBold(inlineEvidence[1] ?? "")
+            .replace(/\*+$/, "")
+            .trim()
+        : undefined;
+      if (!question || question.length > 500 || (evidence !== undefined && evidence.length > 600)) {
+        return;
+      }
+      current = { question, ...(evidence ? { evidence } : {}), options: [] };
+      sawBlankSinceLastContent = false;
       continue;
     }
     if (!current) return;
@@ -262,6 +280,7 @@ export function suggestedDecision(
         .trim();
       if (!detail || detail.length > 600) return;
       current.evidence = detail;
+      sawBlankSinceLastContent = false;
       continue;
     }
     const bullet = OPTION_BULLET.exec(line);
@@ -269,6 +288,11 @@ export function suggestedDecision(
       const option = parseDecisionOption(bullet[1] ?? "");
       if (!option) return;
       current.options.push(option);
+      sawBlankSinceLastContent = false;
+      continue;
+    }
+    if (sawBlankSinceLastContent && current.options.length >= 2 && line.length <= 300) {
+      sawTrailingSignoff = true;
       continue;
     }
     return;
