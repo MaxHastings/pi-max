@@ -213,11 +213,16 @@ system temporary area.
 Session binding also installs [write conformance](../packages/pi-sdk-driver/src/write-conformance.ts)
 so full-file `write` calls conform at creation time to declared project
 standards (`.editorconfig`, Prettier, Rust, Go, Python, Node) without mutating
-empty files, binaries, or unconfigured plain-text fixtures. On POSIX desktop
-startup, the main process probes the user's login shell once (with a short
-timeout and `augmentPosixPath` fallback) so agent tool calls inherit user
-toolchains such as Cargo, Homebrew, and version managers even when launched
-from Finder or the Dock.
+empty files, binaries, or unconfigured plain-text fixtures, and wraps POSIX
+`bash` calls with `SIGPIPE`-safe `pipefail` so piped verification commands
+(`cargo test | tail -20`) propagate real failures instead of exiting `0`.
+During read-only discovery, when an extension overrides `read` or `grep`, the
+driver still activates the trusted built-in SDK readers and exposes them under
+their canonical names (`read`, `grep`) so models do not emit raw `<tool_call>`
+text. On POSIX desktop startup, the main process probes the user's login shell
+once (with a short timeout and `augmentPosixPath` fallback) so agent tool calls
+inherit user toolchains such as Cargo, Homebrew, and version managers even when
+launched from Finder or the Dock.
 
 This limits accidental writes. It does not isolate reads, networking, other
 tools, extension code, ordinary chat, the integrated terminal or non-macOS

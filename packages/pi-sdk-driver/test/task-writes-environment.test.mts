@@ -9,10 +9,14 @@ import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import {
   buildTaskShellPath,
   ensureMacMktempShimDir,
+  requestsBulkCleanup,
   shellPolicy,
   withTaskWrites,
 } from "../dist/task-writes.js";
-import { installSessionToolConformance } from "../dist/write-conformance.js";
+import {
+  installSessionToolConformance,
+  wrapPosixCommandWithPipefail,
+} from "../dist/write-conformance.js";
 
 const exec = promisify(execFile);
 const macOS = { skip: process.platform !== "darwin" && "macOS sandbox only" };
@@ -194,5 +198,47 @@ await test(
     const info = await stat(join(dir, "mktemp"));
     assert.equal(info.isFile(), true);
     assert.notEqual(info.mode & 0o111, 0);
+  },
+);
+
+await test(
+  "wrapPosixCommandWithPipefail propagates piped failures while tolerating pure SIGPIPE",
+  posix,
+  async () => {
+    const runBash = async (command: string) => {
+      try {
+        const { stdout } = await exec("/bin/bash", ["-c", wrapPosixCommandWithPipefail(command)], {
+          timeout: 10_000,
+        });
+        return { code: 0, stdout };
+      } catch (error) {
+        const e = error as { code?: number; stdout?: string };
+        return { code: typeof e.code === "number" ? e.code : 1, stdout: e.stdout ?? "" };
+      }
+    };
+
+    // Real failure masked by `| tail` must fail with original exit code and halt `&&`.
+    const pipedFail = await runBash("(exit 101) | tail -5 && echo SHOULD_NOT_RUN");
+    assert.equal(pipedFail.code, 101);
+    assert.doesNotMatch(pipedFail.stdout, /SHOULD_NOT_RUN/);
+
+    // Real upstream error piped to `head` must still fail.
+    const errorToHead = await runBash("cat /nonexistent_pi_pipefail_xyz 2>/dev/null | head -n 2");
+    assert.equal(errorToHead.code, 1);
+
+    // Pure SIGPIPE from `| head` when `head` succeeds must exit 0.
+    const sigpipeHead = await runBash("yes | head -n 2 >/dev/null");
+    assert.equal(sigpipeHead.code, 0);
+
+    // Direct exit 141 (non-pipeline) and downstream 141 must remain 141.
+    assert.equal((await runBash("(exit 141)")).code, 141);
+    assert.equal((await runBash("yes | (exit 141)")).code, 141);
+
+    // Wrapping must never defeat bulk-cleanup detection.
+    assert.equal(
+      requestsBulkCleanup(wrapPosixCommandWithPipefail("cargo clean && cargo test")),
+      true,
+    );
+    assert.equal(requestsBulkCleanup(wrapPosixCommandWithPipefail("cargo test | tail -20")), false);
   },
 );

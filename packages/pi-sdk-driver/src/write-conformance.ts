@@ -535,11 +535,39 @@ function shellSingleQuote(value: string): string {
   return "'" + value.replaceAll("'", "'\\''") + "'";
 }
 
+// Enable `pipefail` in bash/zsh so `cmd 2>&1 | tail -N` propagates real build
+// or test failures instead of returning `tail`'s exit 0 and running subsequent
+// `&&` steps. Normalize pure upstream SIGPIPE (141) when a multi-stage
+// pipeline's final stage succeeded (e.g. `git log | head -n 5`).
+const POSIX_PIPEFAIL_HEADER = [
+  'if [ -n "${BASH_VERSION:-}" ]; then',
+  "  set -o pipefail",
+  '  eval \'__pi_finish() { local __pi_rc=$? __pi_ps=("${PIPESTATUS[@]}"); if [ "$__pi_rc" -eq 141 ] && [ "${#__pi_ps[@]}" -gt 1 ]; then local __pi_last=0 __pi_pure=1 __pi_s; for __pi_s in "${__pi_ps[@]}"; do __pi_last=$__pi_s; [ "$__pi_s" -eq 0 ] || [ "$__pi_s" -eq 141 ] || __pi_pure=0; done; [ "$__pi_pure" -eq 1 ] && [ "$__pi_last" -eq 0 ] && __pi_rc=0; fi; exit "$__pi_rc"; }\'',
+  'elif [ -n "${ZSH_VERSION:-}" ]; then',
+  "  set -o pipefail",
+  '  eval \'__pi_finish() { local __pi_rc=$? __pi_ps="$pipestatus"; local __pi_last=0 __pi_pure=1 __pi_n=0 __pi_s; if [ "$__pi_rc" -eq 141 ]; then for __pi_s in ${=__pi_ps}; do __pi_n=$((__pi_n+1)); __pi_last=$__pi_s; [ "$__pi_s" -eq 0 ] || [ "$__pi_s" -eq 141 ] || __pi_pure=0; done; [ "$__pi_n" -gt 1 ] && [ "$__pi_pure" -eq 1 ] && [ "$__pi_last" -eq 0 ] && __pi_rc=0; fi; exit "$__pi_rc"; }\'',
+  "else",
+  '  __pi_finish() { exit "$?"; }',
+  "fi",
+].join("\n");
+
+/**
+ * Wrap a POSIX shell command with `pipefail` and `SIGPIPE`-safe exit handling
+ * using pure POSIX parse-time syntax so `/bin/sh`, `bash`, and `zsh` all run it.
+ */
+export function wrapPosixCommandWithPipefail(command: string): string {
+  if (!command.trim()) return command;
+  const body = command.endsWith("\n") ? command : `${command}\n`;
+  return `${POSIX_PIPEFAIL_HEADER}\n${body}__pi_finish`;
+}
+
 /**
  * Install session-wide tool conformance on `session.agent.beforeToolCall`:
  * - Normalizes `write` content to match workspace standards at creation time.
  * - Appends `<workspace>/node_modules/.bin` as a low-priority PATH fallback for
  *   POSIX `bash` calls when present and not already on `PATH`.
+ * - Enables `SIGPIPE`-safe `pipefail` for POSIX `bash` calls so piped checks
+ *   like `cargo test | tail -20` report real failures honestly.
  */
 export function installSessionToolConformance(session: AgentSession, workspacePath: string): void {
   const agent = session.agent;
@@ -576,12 +604,14 @@ export function installSessionToolConformance(session: AgentSession, workspacePa
     ) {
       const root = await realpath(workspacePath).catch(() => resolve(workspacePath));
       const localBin = await workspaceLocalBinDir(root);
+      let command = args.command;
       if (localBin) {
         const entries = (process.env.PATH ?? "").split(delimiter);
         if (!entries.includes(localBin)) {
-          args.command = `export PATH="\${PATH:+$PATH:}"${shellSingleQuote(localBin)}\n${args.command}`;
+          command = `export PATH="\${PATH:+$PATH:}"${shellSingleQuote(localBin)}\n${command}`;
         }
       }
+      args.command = wrapPosixCommandWithPipefail(command);
     }
     return result;
   };

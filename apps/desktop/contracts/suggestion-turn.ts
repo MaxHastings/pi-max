@@ -156,7 +156,7 @@ export function suggestedTask(turn: ReturnType<typeof latestSuggestionTurn>) {
 }
 
 const TOOL_CALL_GUIDANCE =
-  "Call the tools listed for this turn by their exact names. If workspace_read is listed, call workspace_read with the relative file path. Return your recommendation in plain language. Do not print tool requests.";
+  "Call the tools listed for this turn by their exact names. Return your recommendation in plain language. Do not print tool requests.";
 
 export function retrySuggestionPrompt(turn: NonNullable<ReturnType<typeof latestSuggestionTurn>>) {
   const prompt = turn.prompt.text;

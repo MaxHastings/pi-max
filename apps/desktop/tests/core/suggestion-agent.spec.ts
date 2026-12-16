@@ -1141,8 +1141,13 @@ test("a blocked discovery search explains how to recover inside the project", as
   }
 });
 
-test("read-only discovery names the active reader when an extension owns read", async () => {
-  const { server, launch, profile } = await setup(() => ({ text: response }));
+test("read-only discovery exposes canonical read via built-in reader when an extension owns read", async () => {
+  const calls: ScriptedReply[] = [
+    { tool: "ls", args: {} },
+    { tool: "read", args: { path: "feature.ts" } },
+    { text: response },
+  ];
+  const { server, launch, profile } = await setup(() => calls.shift()!);
   const extensions = join(profile, "agent", "extensions");
   await mkdir(extensions, { recursive: true });
   await writeFile(
@@ -1155,12 +1160,17 @@ test("read-only discovery names the active reader when an extension owns read", 
     await openNewThreadSurface(page);
     await page.getByRole("button", { name: "Maintain", exact: true }).click();
     await expect(page.getByRole("button", { name: "Try this" })).toBeEnabled();
-    const request = server.requests[0]!;
-    expect(request.toolNames).toContain("workspace_read");
-    expect(request.toolNames).not.toContain("read");
-    const instructions = request.messages.find((message) => message.role === "system")?.content;
-    expect(instructions).toContain("Use workspace_read to examine files.");
-    expect(instructions).not.toContain("Use read to examine files");
+    expect(server.requests.length).toBeGreaterThanOrEqual(3);
+    for (const request of server.requests) {
+      expect(request.toolNames).toContain("read");
+      expect(request.toolNames).not.toContain("workspace_read");
+      const instructions = request.messages.find((message) => message.role === "system")?.content;
+      expect(instructions).toContain("Use read to examine files.");
+      expect(instructions).not.toContain("workspace_read");
+    }
+    const readResult = server.requests.at(-1)?.messages.at(-1)?.content;
+    expect(readResult).toContain("export const feature = true;");
+    expect(readResult).not.toContain("Should not run");
   } finally {
     await app.close();
     await server.close();
@@ -1864,13 +1874,23 @@ test("approved task conforms written source files to project standards and suppo
     { tool: "write", args: { path: "src/board.rs", content: "pub struct Board;" } },
   ];
   if (process.platform === "darwin") {
-    calls.push({
-      tool: "bash",
-      args: {
-        command:
-          'd=$(mktemp -d) && printf "%s" "$d" > mktemp-dir && printf "%s" "$PATH" > shell-path',
+    calls.push(
+      {
+        tool: "bash",
+        args: {
+          command:
+            'd=$(mktemp -d) && printf "%s" "$d" > mktemp-dir && printf "%s" "$PATH" > shell-path',
+        },
       },
-    });
+      {
+        tool: "bash",
+        args: { command: "(exit 101) | tail -5 && echo BAD > masked-failure.txt" },
+      },
+      {
+        tool: "bash",
+        args: { command: "yes | head -n 2 >/dev/null" },
+      },
+    );
   }
   calls.push({ text: "Conforming work complete." });
   const { server, launch, file } = await setup(() => calls.shift()!);
@@ -1896,6 +1916,13 @@ test("approved task conforms written source files to project standards and suppo
       const shellPath = await readFile(join(cwd, "shell-path"), "utf8");
       expect(shellPath).toContain("/opt/homebrew/bin");
       expect(shellPath.split(":").length).toBeGreaterThan(2);
+      await expect(readFile(join(cwd, "masked-failure.txt"))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      const pipedFailureResult = server.requests.at(-2)?.messages.at(-1)?.content;
+      expect(pipedFailureResult).toContain("Command exited with code 101");
+      const sigpipeResult = server.requests.at(-1)?.messages.at(-1)?.content;
+      expect(sigpipeResult).not.toContain("Command exited with code");
     }
   } finally {
     await app.close();

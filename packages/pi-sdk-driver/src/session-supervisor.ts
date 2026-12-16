@@ -225,6 +225,74 @@ const DISCOVERY_TOOLS_EXTENSION = "pi-gui-discovery-tools";
 const DISCOVERY_READER = "workspace_read";
 const DISCOVERY_GREP = "workspace_grep";
 
+function replaceToolAliases(text: string, aliases: ReadonlyMap<string, string>): string {
+  let result = text;
+  for (const [alias, canonical] of aliases) {
+    result = result.replace(new RegExp(`\\b${alias}\\b`, "g"), canonical);
+  }
+  return result;
+}
+
+function canonicalizeDiscoveryTools<T extends { readonly name: string }>(
+  tools: T[] | undefined,
+  aliases: ReadonlyMap<string, string>,
+): T[] | undefined {
+  if (!tools || aliases.size === 0) return tools;
+  return tools.map((tool) => {
+    const canonical = aliases.get(tool.name);
+    return canonical ? { ...tool, name: canonical } : tool;
+  });
+}
+
+function canonicalizeDiscoveryMessages<T extends { readonly role: string }>(
+  messages: T[],
+  aliases: ReadonlyMap<string, string>,
+): T[] {
+  if (aliases.size === 0) return messages;
+  return messages.map((message) => {
+    if (message.role !== "system") return message;
+    const system = message as T & {
+      content?: string | Array<{ type: string; text?: string }>;
+      sections?: Record<string, string | null>;
+      toolsAdded?: Array<{ name: string }>;
+      toolsRemoved?: Array<{ name: string }>;
+    };
+    const nextContent =
+      typeof system.content === "string"
+        ? replaceToolAliases(system.content, aliases)
+        : Array.isArray(system.content)
+          ? system.content.map((part) =>
+              part.type === "text" && typeof part.text === "string"
+                ? { ...part, text: replaceToolAliases(part.text, aliases) }
+                : part,
+            )
+          : system.content;
+    const nextSections = system.sections
+      ? Object.fromEntries(
+          Object.entries(system.sections).map(([key, value]) => [
+            key,
+            typeof value === "string" ? replaceToolAliases(value, aliases) : value,
+          ]),
+        )
+      : undefined;
+    const nextToolsAdded = system.toolsAdded?.map((tool) => {
+      const canonical = aliases.get(tool.name);
+      return canonical ? { ...tool, name: canonical } : tool;
+    });
+    const nextToolsRemoved = system.toolsRemoved?.map((tool) => {
+      const canonical = aliases.get(tool.name);
+      return canonical ? { ...tool, name: canonical } : tool;
+    });
+    return {
+      ...system,
+      ...(nextContent !== undefined ? { content: nextContent } : {}),
+      ...(nextSections !== undefined ? { sections: nextSections } : {}),
+      ...(nextToolsAdded !== undefined ? { toolsAdded: nextToolsAdded } : {}),
+      ...(nextToolsRemoved !== undefined ? { toolsRemoved: nextToolsRemoved } : {}),
+    };
+  });
+}
+
 const RESTRICTED_RUN_BUSY =
   "Wait for the suggestion or task cleanup to finish, or stop it before sending another message.";
 
@@ -1427,6 +1495,7 @@ export class SessionSupervisor {
   ): Promise<void> {
     const previousTools = session.getActiveToolNames();
     const beforeToolCall = session.agent.beforeToolCall;
+    const previousPrepareRequest = session.agent.prepareRequest;
     const registered = new Map(
       session.getAllTools().map((tool) => [tool.name, tool.sourceInfo.path]),
     );
@@ -1438,14 +1507,40 @@ export class SessionSupervisor {
         ? [fallback]
         : [];
     });
+    // When a third-party extension owns `read` or `grep`, discovery keeps
+    // `session.agent.state.tools` on the trusted built-in fallback
+    // (`workspace_read` / `workspace_grep`) so Pi's multi-turn loadout refresh
+    // never re-activates the extension's tool, while `prepareRequest` projects
+    // canonical names (`read` / `grep`) for every provider request and tool call.
+    const canonicalToolNames = new Map<string, string>();
+    if (discoveryTools.includes(DISCOVERY_READER)) canonicalToolNames.set(DISCOVERY_READER, "read");
+    if (discoveryTools.includes(DISCOVERY_GREP)) canonicalToolNames.set(DISCOVERY_GREP, "grep");
+    const exposedDiscoveryTools = discoveryTools.map(
+      (name) => canonicalToolNames.get(name) ?? name,
+    );
     const root = workspacePath === undefined ? undefined : await realpath(workspacePath);
     try {
       session.setActiveToolsByName(root === undefined ? [] : discoveryTools);
+      if (root !== undefined && canonicalToolNames.size > 0) {
+        session.agent.prepareRequest = async (request, signal) => {
+          const updated = await previousPrepareRequest?.(request, signal);
+          const context = updated?.context ?? request.context;
+          const tools = canonicalizeDiscoveryTools(context.tools, canonicalToolNames);
+          return {
+            ...updated,
+            context: {
+              ...context,
+              ...(tools !== undefined ? { tools } : {}),
+              messages: canonicalizeDiscoveryMessages(context.messages, canonicalToolNames),
+            },
+          };
+        };
+      }
       session.agent.beforeToolCall = async (context, signal) => {
         if (root === undefined || workspacePath === undefined) {
           return { block: true, reason: "Task cleanup runs without tools." };
         }
-        if (!discoveryTools.includes(context.toolCall.name)) {
+        if (!exposedDiscoveryTools.includes(context.toolCall.name)) {
           return { block: true, reason: "Recommendations use read-only workspace tools." };
         }
         const args = context.args;
@@ -1468,6 +1563,8 @@ export class SessionSupervisor {
       };
       await prompt(previousTools);
     } finally {
+      if (previousPrepareRequest) session.agent.prepareRequest = previousPrepareRequest;
+      else delete session.agent.prepareRequest;
       if (beforeToolCall) session.agent.beforeToolCall = beforeToolCall;
       else delete session.agent.beforeToolCall;
       session.setActiveToolsByName(previousTools);
