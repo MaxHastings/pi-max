@@ -183,39 +183,25 @@ tool mode for both new and existing threads. This leaves steering enabled.
 existing tool hook during that prompt and restore it on exit. Direct `write`
 and `edit` calls check the resolved destination or nearest existing ancestor.
 An unresolved link, an external destination, a multiply linked regular file
-or a path in `.git` is refused.
+or a path in `.git` is refused. Explicit file-scoped tasks (`Files Pi may read
+and edit`) restrict the run to built-in `read` and `edit` on those selected
+files only.
 
-Each approved prompt captures Git status once, including staged changes,
-unstaged changes, deletions and non-ignored untracked files. The driver uses
-NUL-delimited paths with rename detection off so both ends of a rename are
-covered. Pi's `write` cannot replace a listed file. Pi's `edit` can still
-replace matching text, including lines the engineer changed. The next approval
-refreshes this list, so earlier iterations count as work to preserve.
-If Git fails in a detected checkout, whole-file writes are blocked for that
-prompt. Projects without a `.git` ancestor have no Git inventory.
-
-For macOS `bash` calls, the driver wraps Pi's validated command in
-`/usr/bin/sandbox-exec` and passes canonical paths as profile parameters.
-Pi still owns execution, streaming and cancellation. File writes are allowed
-in the checkout (except for existing `.git` metadata and the paths captured
-above; fresh non-Git folders remain able to run `git init`), in a private
-per-task temporary directory and to `/dev/null`. A read-only `mktemp` shim
-routes bare macOS `mktemp` invocations into `$TMPDIR` so standard scratch
-commands work inside the private directory, and `<workspace>/node_modules/.bin`
-is appended at the end of `PATH` when present so project-local CLIs resolve
-without shadowing system binaries. Optional Git locks are disabled so commands
-like `git status` can still run. When status fails or the path list exceeds 256
-entries or 32 KiB, the shell can write only to scratch and `/dev/null` to keep
-the sandbox command bounded. Shell children inherit the policy. If the launcher
-fails, the driver does not retry without it. Scratch directories remain in the
-system temporary area.
+Approved `bash` commands run directly in the user's real developer environment
+so normal toolchains, package caches (`~/.cargo`, `~/.rustup`, `~/.npm`, etc.),
+and workspace file deletions work without an OS write cage. Direct bulk-cleanup
+commands (`rm -r`, `git clean`, `cargo clean`, `make clean`) remain blocked as
+an accident guard, and per-turn checkpoints (`TurnCheckpointStore`) plus Review
+provide before/after visibility for workspace changes.
 
 Session binding also installs [write conformance](../packages/pi-sdk-driver/src/write-conformance.ts)
 so full-file `write` calls conform at creation time to declared project
 standards (`.editorconfig`, Prettier, Rust, Go, Python, Node) without mutating
-empty files, binaries, or unconfigured plain-text fixtures, and wraps POSIX
-`bash` calls with `SIGPIPE`-safe `pipefail` so piped verification commands
-(`cargo test | tail -20`) propagate real failures instead of exiting `0`.
+empty files, binaries, or unconfigured plain-text fixtures, appends
+`<workspace>/node_modules/.bin` to `PATH` when present without shadowing system
+binaries, and wraps POSIX `bash` calls with `SIGPIPE`-safe `pipefail` so piped
+verification commands (`cargo test | tail -20`) propagate real failures instead
+of exiting `0`.
 During read-only discovery, when an extension overrides `read` or `grep`, the
 driver still activates the trusted built-in SDK readers and exposes them under
 their canonical names (`read`, `grep`) so models do not emit raw `<tool_call>`
@@ -224,12 +210,8 @@ once (with a short timeout and `augmentPosixPath` fallback) so agent tool calls
 inherit user toolchains such as Cargo, Homebrew, and version managers even when
 launched from Finder or the Dock.
 
-This limits accidental writes. It does not isolate reads, networking, other
-tools, extension code, ordinary chat, the integrated terminal or non-macOS
-shells. The inventory does not capture ignored files, changes inside nested
-repositories or edits made after approval. Files can also change between
-validation and open. Use an isolated host for untrusted projects and preserve
-independent copies of unfinished work.
+Use an isolated host for untrusted projects and preserve independent copies of
+unfinished work.
 
 A Pi custom session entry tags each suggestion user message
 outside the model request. The tag keeps its actions available across settings edits and

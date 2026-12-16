@@ -1,10 +1,7 @@
-import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { access, chmod, lstat, mkdtemp, realpath, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { access, lstat, realpath, stat } from "node:fs/promises";
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { promisify } from "node:util";
-import { getShellConfig, type AgentSession } from "@earendil-works/pi-coding-agent";
+import type { AgentSession } from "@earendil-works/pi-coding-agent";
 
 // Pi resolves these spellings specially. Do not check a different path from the one Pi opens.
 export function isPathAlias(path: string): boolean {
@@ -50,131 +47,6 @@ async function fileTarget(
   return resolve(target, relative(entry, file));
 }
 
-interface WorkspaceGitInventory {
-  readonly inRepo: boolean;
-  readonly changes: Set<string>;
-}
-
-// Capture once per approval. Rechecking after each tool would count the task's
-// own output as pre-existing work. Porcelain paths are relative to the repo.
-async function inspectWorkspaceGit(root: string): Promise<WorkspaceGitInventory> {
-  let repo = root;
-  while (!(await hasEntry(join(repo, ".git")))) {
-    if (dirname(repo) === repo) return { inRepo: false, changes: new Set() };
-    repo = dirname(repo);
-  }
-  // A parent Git process can point status at another checkout or index.
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) if (key.startsWith("GIT_")) delete env[key];
-  const { stdout } = await promisify(execFile)(
-    "git",
-    [
-      "--no-optional-locks",
-      "-c",
-      "core.fsmonitor=false",
-      "status",
-      "--porcelain=v1",
-      "-z",
-      "--no-renames",
-      "--untracked-files=all",
-      "--",
-      ".",
-    ],
-    { cwd: root, timeout: 10000, env },
-  );
-  const paths = new Set<string>();
-  for (const record of stdout.split("\0")) {
-    if (record) paths.add(resolve(repo, record.slice(3)));
-  }
-  return { inRepo: true, changes: paths };
-}
-
-export interface ShellPolicyOptions {
-  /**
-   * Protect existing `.git` metadata from shell writes. Defaults to `true`.
-   * Set to `false` only when the workspace is not inside any existing Git
-   * repository so `git init` can initialize a fresh project.
-   */
-  readonly protectGitMetadata?: boolean;
-}
-
-export function shellPolicy(
-  changes: Set<string> | undefined,
-  options?: ShellPolicyOptions,
-): string[] {
-  // Bound both the command line and the compiled sandbox. If the inventory
-  // failed or is too large, keep shell reads and scratch writes available.
-  const protectGit = options?.protectGitMetadata ?? true;
-  const paths = changes && changes.size <= 256 ? [...changes] : undefined;
-  const writable = paths && Buffer.byteLength(paths.join("\0")) <= 32768 ? paths : undefined;
-  const params = writable?.flatMap((path, i) => ["-D", "FILE" + i + "=" + path]) ?? [];
-  const rules = writable?.map((_, i) => `(subpath (param "FILE${i}"))`).join(" ") ?? "";
-  const denyClauses = [protectGit ? '(regex #"/[.]git(/|$)")' : "", rules]
-    .filter(Boolean)
-    .join(" ");
-  // Task scripts can supervise their own children. Signals stay inside the
-  // task's own process (self and children) so unrelated processes are protected
-  // at the OS level. Both spellings are the ones Apple's system profiles use.
-  const profile = `(version 1)
-(allow default)
-(deny file-write*)
-(allow file-write* (subpath (param "TEMP")) (literal "/dev/null"))
-${writable ? '(allow file-write* (subpath (param "ROOT")))' : ""}
-${denyClauses ? `(deny file-write* ${denyClauses})` : ""}
-(deny signal)
-(allow signal (target self))
-(allow signal (target children))`;
-  return [...params, "-p", profile];
-}
-
-// macOS /usr/bin/mktemp prefers _CS_DARWIN_USER_TEMP_DIR over TMPDIR when no
-// -p/--tmpdir or positional template is passed, which fails inside sandbox-exec's
-// private scratch directory. Route bare invocations into $TMPDIR while leaving
-// explicit templates and -p/--tmpdir untouched.
-const MACOS_MKTEMP_SHIM = `#!/bin/sh
-has_dir=0
-expect_val=0
-after_dd=0
-for arg in "$@"; do
-  if [ "$after_dd" = 1 ]; then
-    has_dir=1
-    break
-  fi
-  if [ "$expect_val" = 1 ]; then
-    expect_val=0
-    continue
-  fi
-  case "$arg" in
-    -p|--tmpdir) has_dir=1; expect_val=1 ;;
-    -p*|--tmpdir=*) has_dir=1 ;;
-    -t|-*[a-zA-Z]t) expect_val=1 ;;
-    --) after_dd=1 ;;
-    -*) ;;
-    *) has_dir=1 ;;
-  esac
-done
-if [ "$has_dir" = 0 ] && [ -n "\${TMPDIR:-}" ]; then
-  exec /usr/bin/mktemp -p "$TMPDIR" "$@"
-fi
-exec /usr/bin/mktemp "$@"
-`;
-
-let macMktempShimDirPromise: Promise<string> | undefined;
-
-export function ensureMacMktempShimDir(): Promise<string> {
-  macMktempShimDirPromise ??= (async () => {
-    const dir = await realpath(await mkdtemp(join(tmpdir(), "pi-task-bin-")));
-    const shimPath = join(dir, "mktemp");
-    await writeFile(shimPath, MACOS_MKTEMP_SHIM, { mode: 0o555 });
-    await chmod(shimPath, 0o555);
-    return dir;
-  })().catch((error) => {
-    macMktempShimDirPromise = undefined;
-    throw error;
-  });
-  return macMktempShimDirPromise;
-}
-
 export async function workspaceLocalBinDir(root: string): Promise<string | undefined> {
   const localBin = join(root, "node_modules", ".bin");
   try {
@@ -205,13 +77,8 @@ export function buildTaskShellPath(
   return parts.join(delimiter);
 }
 
-function quote(value: string): string {
-  return "'" + value.replaceAll("'", "'\\''") + "'";
-}
-
 // Catch direct cleanup requests before dispatching any part of a command chain.
-// This is an accident guard, not a shell interpreter: scripts, expansions and
-// indirect invocations can still remove files within the OS write boundary.
+// This is an accident guard, not a shell interpreter.
 export function requestsBulkCleanup(command: string): boolean {
   const words: string[] = [];
   function cleanup(): boolean {
@@ -284,8 +151,9 @@ function fileTools(session: AgentSession, active: readonly string[]): string[] {
   );
 }
 
-// Keep Pi's shell process handling, output streaming, timeouts and cancellation.
-// Only the validated execution arguments change. The transcript keeps the original command.
+// Approved tasks run in the user's real developer environment. Direct write/edit
+// tools stay inside the current checkout (and out of .git metadata), explicit
+// file scopes stay enforced, and bulk cleanup commands are guarded.
 export async function withTaskWrites(
   session: AgentSession,
   workspace: string,
@@ -306,13 +174,7 @@ export async function withTaskWrites(
   }
   const previousTools = allowed ? session.getActiveToolNames() : undefined;
   const taskTools = previousTools && fileTools(session, previousTools);
-  const gitInventory = allowed ? undefined : await inspectWorkspaceGit(root).catch(() => undefined);
-  const changes = gitInventory?.changes;
-  const protectGitMetadata = gitInventory ? gitInventory.inRepo : true;
-  const policy = shellPolicy(changes, { protectGitMetadata });
-  const localBin = allowed ? undefined : await workspaceLocalBinDir(root);
   const previous = session.agent.beforeToolCall;
-  let scratch: Promise<string> | undefined;
   session.agent.beforeToolCall = async (context, signal) => {
     const {
       args,
@@ -349,13 +211,6 @@ export async function withTaskWrites(
       if (target.split(sep).some((part) => part.toLowerCase() === ".git")) {
         return { block: true, reason: "Git metadata is read-only during an approved task." };
       }
-      if (name === "write" && (!changes || changes.has(target))) {
-        return {
-          block: true,
-          reason:
-            "This file may contain unfinished work. Read it and use edit for a focused change.",
-        };
-      }
     }
     if (name === "bash") {
       if (!("command" in args) || typeof args.command !== "string")
@@ -367,35 +222,6 @@ export async function withTaskWrites(
             "Bulk cleanup blocked. Keep existing files and run checks without cleanup. If cleanup is necessary, stop and ask the user.",
         };
       }
-      if (process.platform !== "darwin") return result;
-      scratch ??= mkdtemp(join(tmpdir(), "pi-task-")).then((path) => realpath(path));
-      const [temp, shimDir] = await Promise.all([scratch, ensureMacMktempShimDir()]);
-      const taskPath = buildTaskShellPath(process.env.PATH ?? "", {
-        prepend: [shimDir],
-        append: localBin ? [localBin] : [],
-      });
-      const shell = getShellConfig(session.settingsManager.getShellPath());
-      args.command =
-        "exec " +
-        [
-          "/usr/bin/sandbox-exec",
-          "-D",
-          "ROOT=" + root,
-          "-D",
-          "TEMP=" + temp,
-          ...policy,
-          "/usr/bin/env",
-          "GIT_OPTIONAL_LOCKS=0",
-          "PATH=" + taskPath,
-          "TMPDIR=" + temp,
-          "TMP=" + temp,
-          "TEMP=" + temp,
-          shell.shell,
-          ...shell.args,
-          args.command,
-        ]
-          .map(quote)
-          .join(" ");
     }
     return result;
   };
