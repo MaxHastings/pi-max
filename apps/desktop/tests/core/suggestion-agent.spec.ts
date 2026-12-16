@@ -2443,3 +2443,89 @@ test("Maintain Decision Card supports Let Pi decide in the same discovery contex
     await server.close();
   }
 });
+
+test("Decision Card handles Stop + Retry, Direction editor persistence, and Edit on resolved task", async () => {
+  const direction = "Build a fast local search tool.";
+  const forkReply = [
+    "No indexing implementation exists yet.",
+    "",
+    "Decision: Which index storage should we use?",
+    "Evidence: feature.ts has no persistence layer yet.",
+    "- In-memory trigram index (Recommended) — Fastest for <100k files, rebuilt on launch.",
+    "- SQLite FTS5 — Persists across restarts, adds native dependency.",
+  ].join("\n");
+  const tailoredTask = "Add an in-memory trigram index in feature.ts and verify with unit tests.";
+  const holdFirstDecide = deferred();
+  let decideAttempts = 0;
+
+  const { server, launch } = await setup((request) => {
+    const input = requestText(request);
+    if (input.includes("Which index storage should we use")) {
+      decideAttempts += 1;
+      if (decideAttempts === 1) {
+        return {
+          text: "Thinking about index design...",
+          finishAfter: holdFirstDecide.promise,
+        };
+      }
+      return {
+        text: `Using in-memory trigram index.\n\nTask: ${tailoredTask}`,
+      };
+    }
+    return { text: forkReply };
+  });
+
+  let app = await launch();
+  try {
+    let page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByLabel("Project direction", { exact: true }).fill(direction);
+    await page.getByRole("button", { name: "Build", exact: true }).click();
+
+    const card = page.getByRole("form", { name: "Decision needed" });
+    await expect(card).toBeVisible();
+    await card.getByRole("radio", { name: /In-memory trigram index/ }).check();
+    await card.getByRole("checkbox", { name: "Add choices to Project Direction" }).check();
+    await card.getByRole("button", { name: "Propose task" }).click();
+
+    // Stop mid-continuation and confirm Retry recovers in the same discovery context.
+    await expect(page.locator(".timeline-item--assistant").last()).toContainText(
+      "Thinking about index design...",
+    );
+    await expect(page.getByRole("button", { name: "Stop run" })).toBeVisible();
+    await page.getByRole("button", { name: "Stop run" }).click();
+    holdFirstDecide.open();
+
+    const retry = page.getByRole("button", { name: "Retry", exact: true });
+    await expect(retry).toBeVisible();
+    await retry.click();
+
+    const proposal = page.getByRole("region", { name: "Suggested task" });
+    await expect(proposal).toBeVisible();
+    await expect(proposal.locator(".task-proposal__text")).toHaveText(tailoredTask);
+    expect(decideAttempts).toBe(2);
+    expect(
+      server.requests.at(-1)!.messages.some(({ content }) => content.includes(forkReply)),
+    ).toBe(true);
+
+    // Edit opens the Task Draft editor with the resolved task wording intact.
+    await proposal.getByRole("button", { name: "Edit", exact: true }).click();
+    const dialog = page.getByRole("region", { name: "Review task" });
+    await expect(dialog.getByRole("textbox", { name: "Task" })).toHaveValue(tailoredTask);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
+    // Direction editor shows the appended decision cleanly and persists across restart.
+    await app.close();
+    app = await launch();
+    page = await app.firstWindow();
+    await page.getByRole("button", { name: "Edit project direction" }).click();
+    const goalDialog = page.getByRole("dialog", { name: "Project direction" });
+    await expect(goalDialog.getByRole("textbox", { name: "Project direction" })).toHaveValue(
+      `${direction}\n- Which index storage should we use: In-memory trigram index`,
+    );
+  } finally {
+    holdFirstDecide.open();
+    await app.close();
+    await server.close();
+  }
+});
