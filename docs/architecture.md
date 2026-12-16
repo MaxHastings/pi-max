@@ -197,13 +197,27 @@ prompt. Projects without a `.git` ancestor have no Git inventory.
 For macOS `bash` calls, the driver wraps Pi's validated command in
 `/usr/bin/sandbox-exec` and passes canonical paths as profile parameters.
 Pi still owns execution, streaming and cancellation. File writes are allowed
-in the checkout except for `.git` and the paths captured above, in a private
-per-task temporary directory and to `/dev/null`. Optional Git locks are
-disabled so commands like `git status` can still run. When status fails or
-the path list exceeds 256 entries or 32 KiB, the shell can write only to
-scratch and `/dev/null` to keep the sandbox command bounded.
-Shell children inherit the policy. If the launcher fails, the driver does not
-retry without it. Scratch directories remain in the system temporary area.
+in the checkout (except for existing `.git` metadata and the paths captured
+above; fresh non-Git folders remain able to run `git init`), in a private
+per-task temporary directory and to `/dev/null`. A read-only `mktemp` shim
+routes bare macOS `mktemp` invocations into `$TMPDIR` so standard scratch
+commands work inside the private directory, and `<workspace>/node_modules/.bin`
+is appended at the end of `PATH` when present so project-local CLIs resolve
+without shadowing system binaries. Optional Git locks are disabled so commands
+like `git status` can still run. When status fails or the path list exceeds 256
+entries or 32 KiB, the shell can write only to scratch and `/dev/null` to keep
+the sandbox command bounded. Shell children inherit the policy. If the launcher
+fails, the driver does not retry without it. Scratch directories remain in the
+system temporary area.
+
+Session binding also installs [write conformance](../packages/pi-sdk-driver/src/write-conformance.ts)
+so full-file `write` calls conform at creation time to declared project
+standards (`.editorconfig`, Prettier, Rust, Go, Python, Node) without mutating
+empty files, binaries, or unconfigured plain-text fixtures. On POSIX desktop
+startup, the main process probes the user's login shell once (with a short
+timeout and `augmentPosixPath` fallback) so agent tool calls inherit user
+toolchains such as Cargo, Homebrew, and version managers even when launched
+from Finder or the Dock.
 
 This limits accidental writes. It does not isolate reads, networking, other
 tools, extension code, ordinary chat, the integrated terminal or non-macOS

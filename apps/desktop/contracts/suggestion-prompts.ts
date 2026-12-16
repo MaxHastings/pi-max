@@ -2,7 +2,7 @@ import type { SessionTranscriptRole } from "@pi-gui/session-driver";
 import { CREATED_TASK_TAG } from "./code-suggestion";
 
 const proposal =
-  'Explain why in one sentence. If you have a concrete next step, finish with a separate plain line starting with "Task: " followed by one short instruction including how to check it. Use the user’s language after the label. Omit the task line if you need clarification or have no recommendation.';
+  'Explain why in one sentence. If you have a concrete next step, finish with a separate plain line starting with "Task: " followed by one short, unambiguous instruction including how to check it. Use the user’s language after the label. Omit the task line if you need clarification or have no recommendation.';
 const discoveryScope = `Use existing code as context and follow the current direction even if it changes course. Check relevant source with a few focused lookups relative to the project root. Skip build output and .git. ${proposal}`;
 
 export const DEFAULT_SUGGESTION_PROMPTS = {
@@ -14,7 +14,7 @@ export const DEFAULT_SUGGESTION_PROMPTS = {
   prepare:
     "Turn this into one concise, actionable development task. Keep the original scope and include a way to verify the result.",
   start:
-    "Complete only the approved task. Start with the named files and expand only for a specific missing dependency or question. Preserve unrelated work and the Git index. Files already staged, modified or untracked at task start are protected. Read those files first and change them only with the edit tool. Do not use write or shell commands to rewrite them. Run formatters in check mode on those files. Use the project for edits and the system temp directory via its environment variable for scratch. Respect the user's verification plan. Otherwise run the smallest check covering the change and a nearby case. Repeat a failed action only when something relevant changes. Report the change, how to try it and any failed or missing checks. Stop there.",
+    "Complete only the approved task. Start with the named files and expand only for a specific missing dependency or question. If a requirement or convention is ambiguous, ask or state your assumption explicitly instead of silently guessing. Preserve unrelated work and the Git index. Files already staged, modified or untracked at task start are protected. Read those files first and change them only with the edit tool. Do not use write or shell commands to rewrite them. Run formatters in check mode on those files. Use the project for edits and the system temp directory via its environment variable for scratch. Respect the user's verification plan. Otherwise run the smallest check covering the change and a nearby case. Repeat a failed action only when something relevant changes. Report the change, how to try it and any failed or missing checks. Stop there.",
 };
 
 export type SuggestionPromptAction = keyof typeof DEFAULT_SUGGESTION_PROMPTS;

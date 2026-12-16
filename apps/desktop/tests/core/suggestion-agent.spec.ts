@@ -1859,6 +1859,50 @@ test("approved macOS shell work confines child writes and shares task scratch", 
   }
 });
 
+test("approved task conforms written source files to project standards and supports mktemp", async () => {
+  const calls: ScriptedReply[] = [
+    { tool: "write", args: { path: "src/board.rs", content: "pub struct Board;" } },
+  ];
+  if (process.platform === "darwin") {
+    calls.push({
+      tool: "bash",
+      args: {
+        command:
+          'd=$(mktemp -d) && printf "%s" "$d" > mktemp-dir && printf "%s" "$PATH" > shell-path',
+      },
+    });
+  }
+  calls.push({ text: "Conforming work complete." });
+  const { server, launch, file } = await setup(() => calls.shift()!);
+  const cwd = dirname(file);
+  await writeFile(join(cwd, "Cargo.toml"), '[package]\nname = "demo"\n');
+  const app = await launch(
+    process.platform === "darwin"
+      ? { PATH: "/usr/bin:/bin", PI_APP_TEST_LOAD_SHELL_ENV: "1" }
+      : undefined,
+  );
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Create task", exact: true }).click();
+    await page.getByRole("textbox", { name: "Task", exact: true }).fill("Add a Board type.");
+    await page.getByRole("button", { name: "Start task" }).click();
+    await expect(page.getByText("Conforming work complete.", { exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    expect(await readFile(join(cwd, "src", "board.rs"), "utf8")).toBe("pub struct Board;\n");
+    if (process.platform === "darwin") {
+      expect(await readFile(join(cwd, "mktemp-dir"), "utf8")).toContain("/pi-task-");
+      const shellPath = await readFile(join(cwd, "shell-path"), "utf8");
+      expect(shellPath).toContain("/opt/homebrew/bin");
+      expect(shellPath.split(":").length).toBeGreaterThan(2);
+    }
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("selected file access stays on the approved edit through Request fix and Retry", async () => {
   const grants: string[][] = [];
   let edit = 0;

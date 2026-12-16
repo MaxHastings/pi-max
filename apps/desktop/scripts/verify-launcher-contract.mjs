@@ -7,7 +7,12 @@ import { createRequire } from "node:module";
 import { run, spawnProcess } from "./launcher.mjs";
 
 const require = createRequire(import.meta.url);
-const { augmentPosixPath } = require("./augment-path.cjs");
+const {
+  augmentPosixPath,
+  mergePosixPaths,
+  parseNullDelimitedEnv,
+  resolvePosixShellEnvironment,
+} = require("./augment-path.cjs");
 
 const POSIX_DELIMITER = ":";
 
@@ -86,6 +91,135 @@ function verifyPathContract() {
   assert.equal(already.changed, false, "already-present entries must not be re-added");
 
   console.log("ok - PATH augmentation contract");
+
+  // Null-delimited parser ignores noisy shell banners and preserves multi-line values.
+  const parsed = parseNullDelimitedEnv(
+    "Welcome banner\n__START__PATH=/Users/pi/.cargo/bin:/usr/bin\0MULTI=line1\nline2\0CARGO_HOME=/Users/pi/.cargo\0__END__trailing",
+    "__START__",
+    "__END__",
+  );
+  assert.deepEqual(parsed, {
+    PATH: "/Users/pi/.cargo/bin:/usr/bin",
+    MULTI: "line1\nline2",
+    CARGO_HOME: "/Users/pi/.cargo",
+  });
+  assert.equal(parseNullDelimitedEnv("no markers", "__START__", "__END__"), undefined);
+
+  // Path merging deduplicates segments while preserving priority order.
+  assert.equal(
+    mergePosixPaths(["/Users/pi/.cargo/bin:/usr/bin", "/usr/bin:/bin", "/opt/homebrew/bin"], ":"),
+    "/Users/pi/.cargo/bin:/usr/bin:/bin:/opt/homebrew/bin",
+  );
+
+  // Windows skips shell probing completely.
+  let winSpawned = false;
+  const winEnv = resolvePosixShellEnvironment({
+    platform: "win32",
+    env: { PATH: "C:\\Windows" },
+    spawnSync: () => {
+      winSpawned = true;
+      return { status: 0, stdout: "" };
+    },
+  });
+  assert.equal(winSpawned, false, "win32 must not spawn a POSIX shell");
+  assert.equal(winEnv.source, "skipped");
+  assert.equal(winEnv.changed, false);
+
+  // Login-shell probe adopts shell PATH and missing toolchain vars, ignores blocked/existing keys.
+  const seenCalls = [];
+  const probed = resolvePosixShellEnvironment({
+    platform: "darwin",
+    env: {
+      PATH: "/usr/bin:/bin",
+      HOME: "/Users/pi",
+      SHELL: "/bin/zsh",
+      EXISTING_VAR: "keep-me",
+    },
+    delimiter: POSIX_DELIMITER,
+    exists: (p) => p === "/bin/zsh" || p === "/Users/pi/.local/bin",
+    spawnSync: (cmd, args) => {
+      seenCalls.push([cmd, args[0]]);
+      const command = args[1];
+      const match = /printf '%s' '([^']+)'; env -0; printf '%s' '([^']+)'/.exec(command);
+      assert.ok(match, "probe command must wrap env -0 in start/end markers");
+      const [, start, end] = match;
+      return {
+        status: 0,
+        stdout:
+          `noisy motd\n${start}` +
+          [
+            "PATH=/Users/pi/.cargo/bin:/opt/homebrew/bin:/usr/bin",
+            "CARGO_HOME=/Users/pi/.cargo",
+            "ANDROID_HOME=/Users/pi/Library/Android/sdk",
+            "EXISTING_VAR=from-shell",
+            "PWD=/wrong",
+            "TMPDIR=/wrong-tmp",
+            "PI_APP_TEST_MODE=injected",
+            "GIT_DIR=/wrong-git",
+          ].join("\0") +
+          `\0${end}bye\n`,
+      };
+    },
+  });
+  assert.deepEqual(seenCalls, [["/bin/zsh", "-ilc"]]);
+  assert.equal(probed.source, "login-shell");
+  assert.equal(probed.changed, true);
+  assert.deepEqual(probed.path.split(POSIX_DELIMITER), [
+    "/Users/pi/.cargo/bin",
+    "/opt/homebrew/bin",
+    "/usr/bin",
+    "/bin",
+    "/usr/local/bin",
+    "/Users/pi/.npm-global/bin",
+    "/Users/pi/.local/bin",
+  ]);
+  assert.deepEqual(probed.env, {
+    CARGO_HOME: "/Users/pi/.cargo",
+    ANDROID_HOME: "/Users/pi/Library/Android/sdk",
+  });
+
+  // Falls back from -ilc to -lc when interactive login fails, and to augmentPosixPath if both fail.
+  const fallbackCalls = [];
+  const fellBackToLc = resolvePosixShellEnvironment({
+    platform: "darwin",
+    env: { PATH: "/usr/bin", HOME: "/Users/pi", SHELL: "/bin/zsh" },
+    delimiter: POSIX_DELIMITER,
+    exists: (p) => p === "/bin/zsh",
+    spawnSync: (_cmd, args) => {
+      fallbackCalls.push(args[0]);
+      if (args[0] === "-ilc") return { status: 1, stdout: "" };
+      const match = /printf '%s' '([^']+)'; env -0; printf '%s' '([^']+)'/.exec(args[1]);
+      return {
+        status: 0,
+        stdout: `${match[1]}PATH=/Users/pi/.cargo/bin:/usr/bin\0${match[2]}`,
+      };
+    },
+  });
+  assert.deepEqual(fallbackCalls, ["-ilc", "-lc"]);
+  assert.equal(fellBackToLc.source, "login-shell");
+  assert.ok(fellBackToLc.path.includes("/Users/pi/.cargo/bin"));
+
+  const timedOut = resolvePosixShellEnvironment({
+    platform: "darwin",
+    env: { PATH: "/usr/bin", HOME: "/Users/pi", SHELL: "/bin/zsh" },
+    delimiter: POSIX_DELIMITER,
+    exists: (p) => p === "/bin/zsh",
+    spawnSync: () => ({ error: new Error("ETIMEDOUT"), status: null, stdout: "" }),
+  });
+  assert.equal(timedOut.source, "fallback");
+  assert.equal(timedOut.changed, true);
+  assert.ok(timedOut.path.includes("/opt/homebrew/bin"));
+
+  // Real POSIX shell probe smoke test when running on macOS/Linux.
+  if (process.platform !== "win32") {
+    const live = resolvePosixShellEnvironment({
+      env: { PATH: "/usr/bin:/bin", HOME: process.env.HOME, SHELL: "/bin/sh" },
+    });
+    assert.equal(live.source, "login-shell");
+    assert.ok(live.path.split(path.delimiter).includes("/usr/bin"));
+  }
+
+  console.log("ok - POSIX login-shell environment contract");
 }
 
 // ---------------------------------------------------------------------------

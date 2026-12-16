@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
-import { lstat, mkdtemp, realpath, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { access, chmod, lstat, mkdtemp, realpath, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { getShellConfig, type AgentSession } from "@earendil-works/pi-coding-agent";
 
@@ -49,12 +50,17 @@ async function fileTarget(
   return resolve(target, relative(entry, file));
 }
 
+interface WorkspaceGitInventory {
+  readonly inRepo: boolean;
+  readonly changes: Set<string>;
+}
+
 // Capture once per approval. Rechecking after each tool would count the task's
 // own output as pre-existing work. Porcelain paths are relative to the repo.
-async function localChanges(root: string): Promise<Set<string>> {
+async function inspectWorkspaceGit(root: string): Promise<WorkspaceGitInventory> {
   let repo = root;
   while (!(await hasEntry(join(repo, ".git")))) {
-    if (dirname(repo) === repo) return new Set();
+    if (dirname(repo) === repo) return { inRepo: false, changes: new Set() };
     repo = dirname(repo);
   }
   // A parent Git process can point status at another checkout or index.
@@ -80,16 +86,32 @@ async function localChanges(root: string): Promise<Set<string>> {
   for (const record of stdout.split("\0")) {
     if (record) paths.add(resolve(repo, record.slice(3)));
   }
-  return paths;
+  return { inRepo: true, changes: paths };
 }
 
-export function shellPolicy(changes: Set<string> | undefined): string[] {
+export interface ShellPolicyOptions {
+  /**
+   * Protect existing `.git` metadata from shell writes. Defaults to `true`.
+   * Set to `false` only when the workspace is not inside any existing Git
+   * repository so `git init` can initialize a fresh project.
+   */
+  readonly protectGitMetadata?: boolean;
+}
+
+export function shellPolicy(
+  changes: Set<string> | undefined,
+  options?: ShellPolicyOptions,
+): string[] {
   // Bound both the command line and the compiled sandbox. If the inventory
   // failed or is too large, keep shell reads and scratch writes available.
+  const protectGit = options?.protectGitMetadata ?? true;
   const paths = changes && changes.size <= 256 ? [...changes] : undefined;
   const writable = paths && Buffer.byteLength(paths.join("\0")) <= 32768 ? paths : undefined;
   const params = writable?.flatMap((path, i) => ["-D", "FILE" + i + "=" + path]) ?? [];
   const rules = writable?.map((_, i) => `(subpath (param "FILE${i}"))`).join(" ") ?? "";
+  const denyClauses = [protectGit ? '(regex #"/[.]git(/|$)")' : "", rules]
+    .filter(Boolean)
+    .join(" ");
   // Task scripts can supervise their own children. Signals stay inside the
   // task's own process (self and children) so unrelated processes are protected
   // at the OS level. Both spellings are the ones Apple's system profiles use.
@@ -98,11 +120,89 @@ export function shellPolicy(changes: Set<string> | undefined): string[] {
 (deny file-write*)
 (allow file-write* (subpath (param "TEMP")) (literal "/dev/null"))
 ${writable ? '(allow file-write* (subpath (param "ROOT")))' : ""}
-(deny file-write* (regex #"/[.]git(/|$)") ${rules})
+${denyClauses ? `(deny file-write* ${denyClauses})` : ""}
 (deny signal)
 (allow signal (target self))
 (allow signal (target children))`;
   return [...params, "-p", profile];
+}
+
+// macOS /usr/bin/mktemp prefers _CS_DARWIN_USER_TEMP_DIR over TMPDIR when no
+// -p/--tmpdir or positional template is passed, which fails inside sandbox-exec's
+// private scratch directory. Route bare invocations into $TMPDIR while leaving
+// explicit templates and -p/--tmpdir untouched.
+const MACOS_MKTEMP_SHIM = `#!/bin/sh
+has_dir=0
+expect_val=0
+after_dd=0
+for arg in "$@"; do
+  if [ "$after_dd" = 1 ]; then
+    has_dir=1
+    break
+  fi
+  if [ "$expect_val" = 1 ]; then
+    expect_val=0
+    continue
+  fi
+  case "$arg" in
+    -p|--tmpdir) has_dir=1; expect_val=1 ;;
+    -p*|--tmpdir=*) has_dir=1 ;;
+    -t|-*[a-zA-Z]t) expect_val=1 ;;
+    --) after_dd=1 ;;
+    -*) ;;
+    *) has_dir=1 ;;
+  esac
+done
+if [ "$has_dir" = 0 ] && [ -n "\${TMPDIR:-}" ]; then
+  exec /usr/bin/mktemp -p "$TMPDIR" "$@"
+fi
+exec /usr/bin/mktemp "$@"
+`;
+
+let macMktempShimDirPromise: Promise<string> | undefined;
+
+export function ensureMacMktempShimDir(): Promise<string> {
+  macMktempShimDirPromise ??= (async () => {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), "pi-task-bin-")));
+    const shimPath = join(dir, "mktemp");
+    await writeFile(shimPath, MACOS_MKTEMP_SHIM, { mode: 0o555 });
+    await chmod(shimPath, 0o555);
+    return dir;
+  })().catch((error) => {
+    macMktempShimDirPromise = undefined;
+    throw error;
+  });
+  return macMktempShimDirPromise;
+}
+
+export async function workspaceLocalBinDir(root: string): Promise<string | undefined> {
+  const localBin = join(root, "node_modules", ".bin");
+  try {
+    await access(localBin, constants.F_OK);
+    return localBin;
+  } catch {
+    return undefined;
+  }
+}
+
+export function buildTaskShellPath(
+  currentPath: string,
+  options: { readonly prepend?: readonly string[]; readonly append?: readonly string[] },
+): string {
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  const add = (value: string | undefined) => {
+    if (!value) return;
+    for (const segment of value.split(delimiter)) {
+      if (!segment || seen.has(segment)) continue;
+      seen.add(segment);
+      parts.push(segment);
+    }
+  };
+  for (const dir of options.prepend ?? []) add(dir);
+  add(currentPath);
+  for (const dir of options.append ?? []) add(dir);
+  return parts.join(delimiter);
 }
 
 function quote(value: string): string {
@@ -206,13 +306,14 @@ export async function withTaskWrites(
   }
   const previousTools = allowed ? session.getActiveToolNames() : undefined;
   const taskTools = previousTools && fileTools(session, previousTools);
-  const changes = allowed ? undefined : await localChanges(root).catch(() => undefined);
-  const policy = shellPolicy(changes);
+  const gitInventory = allowed ? undefined : await inspectWorkspaceGit(root).catch(() => undefined);
+  const changes = gitInventory?.changes;
+  const protectGitMetadata = gitInventory ? gitInventory.inRepo : true;
+  const policy = shellPolicy(changes, { protectGitMetadata });
+  const localBin = allowed ? undefined : await workspaceLocalBinDir(root);
   const previous = session.agent.beforeToolCall;
   let scratch: Promise<string> | undefined;
   session.agent.beforeToolCall = async (context, signal) => {
-    const result = await previous?.(context, signal);
-    if (result?.block) return result;
     const {
       args,
       toolCall: { name },
@@ -228,8 +329,10 @@ export async function withTaskWrites(
           reason: "This file is not one you selected or is no longer a regular file.",
         };
       }
-      return result;
+      return previous?.(context, signal);
     }
+    const result = await previous?.(context, signal);
+    if (result?.block) return result;
     if (!args || typeof args !== "object") return result;
     if (name === "write" || name === "edit") {
       const target =
@@ -266,7 +369,11 @@ export async function withTaskWrites(
       }
       if (process.platform !== "darwin") return result;
       scratch ??= mkdtemp(join(tmpdir(), "pi-task-")).then((path) => realpath(path));
-      const temp = await scratch;
+      const [temp, shimDir] = await Promise.all([scratch, ensureMacMktempShimDir()]);
+      const taskPath = buildTaskShellPath(process.env.PATH ?? "", {
+        prepend: [shimDir],
+        append: localBin ? [localBin] : [],
+      });
       const shell = getShellConfig(session.settingsManager.getShellPath());
       args.command =
         "exec " +
@@ -279,6 +386,7 @@ export async function withTaskWrites(
           ...policy,
           "/usr/bin/env",
           "GIT_OPTIONAL_LOCKS=0",
+          "PATH=" + taskPath,
           "TMPDIR=" + temp,
           "TMP=" + temp,
           "TEMP=" + temp,

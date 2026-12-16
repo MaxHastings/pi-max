@@ -23,7 +23,7 @@ import type {
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { augmentPosixPath } from "../scripts/augment-path.cjs";
+import { augmentPosixPath, resolvePosixShellEnvironment } from "../scripts/augment-path.cjs";
 import { DesktopAppStore } from "./application/app-store";
 import { TOOL_IMAGE_SCHEME } from "../contracts/tool-output-images";
 import { WindowOwner } from "./windows/window-owner";
@@ -944,13 +944,28 @@ function installApplicationMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-// Ensure npm (and other Homebrew/npm-global binaries) are available even when
-// pi-gui is launched via Finder/Dock (which hands the process a minimal PATH).
-// POSIX-only; on Windows the PATH is left untouched (see augmentPosixPath).
-// Tests that need an exact PATH (no gh, say, on a Mac runner whose Homebrew has one) opt out.
-const augmentedPath = augmentPosixPath();
-if (augmentedPath.changed && !(appTestMode && process.env.PI_APP_TEST_EXACT_PATH === "1")) {
-  process.env.PATH = augmentedPath.path;
+// Ensure user-installed toolchains (cargo, rustup, nvm, homebrew, npm-global,
+// etc.) are available even when pi-gui is launched via Finder/Dock (which hands
+// the process a minimal PATH). POSIX-only; on Windows the environment is left
+// untouched. Tests stay deterministic and fast via augmentPosixPath unless they
+// opt out with PI_APP_TEST_EXACT_PATH=1 or opt in with PI_APP_TEST_LOAD_SHELL_ENV=1.
+if (!(appTestMode && process.env.PI_APP_TEST_EXACT_PATH === "1")) {
+  if (!appTestMode || process.env.PI_APP_TEST_LOAD_SHELL_ENV === "1") {
+    const shellEnv = resolvePosixShellEnvironment();
+    if (shellEnv.changed) {
+      process.env.PATH = shellEnv.path;
+    }
+    for (const [key, value] of Object.entries(shellEnv.env)) {
+      if (process.env[key] === undefined || process.env[key] === "") {
+        process.env[key] = value;
+      }
+    }
+  } else {
+    const augmentedPath = augmentPosixPath();
+    if (augmentedPath.changed) {
+      process.env.PATH = augmentedPath.path;
+    }
+  }
 }
 
 if (app.getName() !== "Pi-Max") {

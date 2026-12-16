@@ -57,6 +57,7 @@ import { isMissingFileError, JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { SessionFileCatalogStorage } from "@pi-gui/catalogs";
 import { sessionKey } from "@pi-gui/session-driver";
 import { insideWorkspace, isPathAlias, withTaskWrites } from "./task-writes.js";
+import { installSessionToolConformance } from "./write-conformance.js";
 import { buildSessionSchemaInfo, readSessionFileSchemaVersion } from "./session-schema.js";
 import {
   gatedBuiltinExtensions,
@@ -2325,6 +2326,7 @@ export class SessionSupervisor {
     } finally {
       record.bindingExtensions = false;
     }
+    installSessionToolConformance(session, record.workspace.path);
     record.sessionCommands = this.collectSessionCommands(session);
     this.refreshUsage(record);
   }
