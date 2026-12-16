@@ -1454,6 +1454,21 @@ function expectMessageSuggestionSource(raw: unknown): MessageSuggestionSource {
   };
 }
 
+function expectDecisionSelections(raw: unknown) {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 3) {
+    throw new Error("Choose an option for each decision.");
+  }
+  return raw.map((item) => {
+    const entry = expectRecord(item, "decision selection");
+    const question = expectNonEmptyString(entry.question, "question").trim();
+    const choice = expectNonEmptyString(entry.choice, "choice").trim();
+    if (question.length > 500 || choice.length > 500) {
+      throw new Error("Decision selection is too long.");
+    }
+    return { question, choice };
+  });
+}
+
 function expectSuggestionAction(raw: unknown): SuggestionAction {
   const input = expectRecord(raw, "suggestion action");
   if (input.action === "discover") {
@@ -1470,8 +1485,19 @@ function expectSuggestionAction(raw: unknown): SuggestionAction {
   }
   const messageId = expectNonEmptyString(input.messageId, "messageId");
   if (messageId.length > 256) throw new Error("Invalid suggestion message.");
-  if (input.action === "another") {
+  if (input.action === "another" || input.action === "delegate-decision") {
     return { action: input.action, messageId };
+  }
+  if (input.action === "decide") {
+    if (input.saveToDirection !== undefined && typeof input.saveToDirection !== "boolean") {
+      throw new Error("Invalid direction save option.");
+    }
+    return {
+      action: "decide",
+      messageId,
+      selections: expectDecisionSelections(input.selections),
+      ...(input.saveToDirection ? { saveToDirection: true } : {}),
+    };
   }
   throw new Error("Invalid suggestion action.");
 }

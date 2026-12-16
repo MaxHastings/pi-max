@@ -1,6 +1,8 @@
-import { directionContext } from "../../contracts/project-direction";
+import { appendDirectionDecisions, directionContext } from "../../contracts/project-direction";
 import {
   approvedTask,
+  decisionReplyMessage,
+  DELEGATE_DECISION_INSTRUCTION,
   taskInstruction,
   taskTitle,
   assembleSuggestionMessage,
@@ -32,6 +34,7 @@ import {
   isUntitledDiscovery,
   printedToolCall,
   retrySuggestionPrompt,
+  suggestedDecision,
   SUGGESTION_MESSAGE_TAGS,
   type SuggestionAction,
 } from "../../contracts/suggestion-turn";
@@ -1211,7 +1214,30 @@ export class DesktopAppStore {
         ) {
           throw new Error("The conversation has moved on. Ask for a fresh suggestion.");
         }
-        if (turn.retry) {
+        if (request.action === "decide" || request.action === "delegate-decision") {
+          const decision = suggestedDecision(turn);
+          if (!decision) {
+            throw new Error("This decision is no longer active.");
+          }
+          if (request.action === "decide") {
+            if (request.saveToDirection) {
+              const goal = await this.getSuggestionProjectGoal(
+                target.workspaceId,
+                target.workspaceId,
+              );
+              const updated = appendDirectionDecisions(goal, request.selections);
+              await this.saveSuggestionProjectGoal(target.workspaceId, {
+                workspaceId: target.workspaceId,
+                ...updated,
+                revision: goal.revision,
+              });
+            }
+            prompt = decisionReplyMessage(request.selections);
+          } else {
+            prompt = DELEGATE_DECISION_INSTRUCTION;
+          }
+          messageTag = SUGGESTION_MESSAGE_TAGS.decide;
+        } else if (turn.retry) {
           prompt = retrySuggestionPrompt(turn);
           messageTag = turn.tag;
         } else {
@@ -1225,11 +1251,17 @@ export class DesktopAppStore {
           toolMode: "read-only",
           messageTag,
           // A retry of Build or Maintain replays its self-contained prompt. Only
-          // "Give me another" depends on the preceding recommendation.
+          // "Give me another" and decision resolutions depend on the preceding discovery.
           freshContext:
-            messageTag !== SUGGESTION_MESSAGE_TAGS.another && !settings.keepPriorContext,
+            messageTag !== SUGGESTION_MESSAGE_TAGS.another &&
+            messageTag !== SUGGESTION_MESSAGE_TAGS.decide &&
+            !settings.keepPriorContext,
         });
-      if (request.action === "discover") {
+      if (
+        request.action === "discover" ||
+        request.action === "decide" ||
+        request.action === "delegate-decision"
+      ) {
         send.recovery = { prompt, messageTag };
       }
       await discover(prompt);

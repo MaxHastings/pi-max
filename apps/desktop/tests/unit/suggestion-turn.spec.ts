@@ -1,10 +1,17 @@
 import type { SessionTranscriptMessage } from "@pi-gui/session-driver";
 import { expect, test } from "@playwright/test";
+import { appendDirectionDecisions } from "../../contracts/project-direction";
+import {
+  decisionReplyBody,
+  decisionReplyMessage,
+  DELEGATE_DECISION_INSTRUCTION,
+} from "../../contracts/suggestion-prompts";
 import {
   discoveryReference,
   retrySuggestionPrompt,
   isUntitledDiscovery,
   latestSuggestionTurn,
+  suggestedDecision,
   suggestedTask,
   SUGGESTION_MESSAGE_TAGS,
 } from "../../contracts/suggestion-turn";
@@ -105,4 +112,142 @@ test("task scope follows alternatives and strips tool recovery instructions", ()
   expect(long.length).toBeLessThanOrEqual(16000);
   expect(long).toContain("excerpt omitted");
   expect(long.endsWith(root.text)).toBe(true);
+});
+
+test("structured Decision blocks parse cleanly and reject malformed or mixed replies", () => {
+  const prompt = {
+    ...message("user", "Build direction"),
+    messageTag: SUGGESTION_MESSAGE_TAGS["next-step"],
+  };
+  const turn = (text: string) =>
+    latestSuggestionTurn([prompt, message("assistant", text)], "completed");
+
+  const multi = [
+    "Checked the empty Rust workspace against the chess engine direction.",
+    "",
+    "**Decision 1:** How should the engine be used first?",
+    "Evidence: No CLI or protocol exists yet.",
+    "- **UCI protocol** (Recommended) — Plugs straight into chess GUIs.",
+    "- Interactive CLI — Play directly in the terminal.",
+    "",
+    "Decision: Which board representation?",
+    "1. Bitboards [Recommended] - Best performance ceiling in Rust.",
+    "2. 8x8 mailbox — Simpler initial implementation.",
+  ].join("\n");
+
+  expect(suggestedDecision(turn(multi))).toEqual({
+    messageId: "assistant",
+    audit: "Checked the empty Rust workspace against the chess engine direction.",
+    forks: [
+      {
+        question: "How should the engine be used first?",
+        evidence: "No CLI or protocol exists yet.",
+        options: [
+          {
+            label: "UCI protocol",
+            tradeoff: "Plugs straight into chess GUIs.",
+            recommended: true,
+          },
+          {
+            label: "Interactive CLI",
+            tradeoff: "Play directly in the terminal.",
+          },
+        ],
+      },
+      {
+        question: "Which board representation?",
+        options: [
+          {
+            label: "Bitboards",
+            tradeoff: "Best performance ceiling in Rust.",
+            recommended: true,
+          },
+          {
+            label: "8x8 mailbox",
+            tradeoff: "Simpler initial implementation.",
+          },
+        ],
+      },
+    ],
+  });
+  expect(suggestedTask(turn(multi))).toBeUndefined();
+
+  const mixed = [
+    "Decision: Pick one?",
+    "- Option A — Fast.",
+    "- Option B — Safe.",
+    "",
+    "Task: Do option A.",
+  ].join("\n");
+  expect(suggestedDecision(turn(mixed))).toBeUndefined();
+  expect(suggestedTask(turn(mixed))).toBeUndefined();
+
+  for (const invalid of [
+    "Decision: Only one option?\n- Just one — Not a fork.",
+    "Decision: Duplicate?\n- Same — A.\n- same — B.",
+    "Decision: Trailing prose?\n- A — One.\n- B — Two.\nSome extra essay line.",
+    "Decision: Code fence?\n- A — ```ts```.\n- B — Clean.",
+    "Decision: 1?\n- A\n- B\nDecision: 2?\n- A\n- B\nDecision: 3?\n- A\n- B\nDecision: 4?\n- A\n- B",
+  ]) {
+    expect(suggestedDecision(turn(invalid))).toBeUndefined();
+  }
+
+  expect(
+    suggestedDecision(latestSuggestionTurn([message("user", "chat"), message("assistant", multi)])),
+  ).toBeUndefined();
+  expect(
+    suggestedDecision(latestSuggestionTurn([prompt, message("assistant", multi)], "stopped")),
+  ).toBeUndefined();
+});
+
+test("decision replies continue discovery, carry choices into task reference, and enrich direction", () => {
+  const root = {
+    ...message("user", "Project direction: Build a chess engine in Rust."),
+    messageTag: SUGGESTION_MESSAGE_TAGS["next-step"],
+  };
+  const decideMsg = {
+    ...message(
+      "user",
+      decisionReplyMessage([
+        { question: "How should the engine be used first?", choice: "UCI protocol" },
+        { question: "Board representation?", choice: "Bitboards" },
+      ]),
+    ),
+    messageTag: SUGGESTION_MESSAGE_TAGS.decide,
+  };
+  const resolved = message(
+    "assistant",
+    "Ready to build the bitboard foundation.\n\nTask: Create src/bitboard.rs and verify with cargo test.",
+  );
+
+  const turn = latestSuggestionTurn([root, decideMsg, resolved], "completed");
+  expect(suggestedTask(turn)?.text).toBe("Create src/bitboard.rs and verify with cargo test.");
+  expect(decisionReplyBody(decideMsg.text)).toBe(
+    "- How should the engine be used first: UCI protocol\n- Board representation: Bitboards",
+  );
+  expect(decisionReplyBody(DELEGATE_DECISION_INSTRUCTION)).toBe("Let Pi decide based on the repo.");
+
+  const ref = discoveryReference([root, decideMsg, resolved]);
+  expect(ref).toContain("Original discovery request (context only)\n" + root.text);
+  expect(ref).toContain(
+    "Director decisions:\n- How should the engine be used first: UCI protocol\n- Board representation: Bitboards",
+  );
+
+  const updated = appendDirectionDecisions(
+    { text: "Build a chess engine in Rust.", objectives: ["Ship UCI"], focus: 0 },
+    [
+      { question: "How should the engine be used first?", choice: "UCI protocol" },
+      { question: "How should the engine be used first?", choice: "UCI protocol" },
+    ],
+  );
+  expect(updated).toEqual({
+    text: "Build a chess engine in Rust.\n- How should the engine be used first: UCI protocol",
+    objectives: ["Ship UCI"],
+    focus: 0,
+  });
+  expect(
+    appendDirectionDecisions(updated, [
+      { question: "How should the engine be used first?", choice: "UCI protocol" },
+    ]),
+  ).toEqual(updated);
 });

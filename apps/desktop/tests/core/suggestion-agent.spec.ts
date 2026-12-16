@@ -4,6 +4,8 @@ import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
   approvedTask,
+  decisionReplyMessage,
+  DELEGATE_DECISION_INSTRUCTION,
   taskInstruction,
   directionInstruction,
   DEFAULT_SUGGESTION_PROMPTS,
@@ -2266,6 +2268,176 @@ test("failed and duplicate refinements leave the written note and the chosen foc
     await expect(first).toHaveValue("Measure GPU usage. Compare scenes.");
     await expect(note).toHaveValue("An unrelated note");
     expect(server.requests).toHaveLength(2);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("Decision Card resolves Build forks across restart, updates direction, and feeds approved tasks", async ({}, info) => {
+  const chessDirection = "Build a chess engine in Rust.";
+  const decisionReply = [
+    "Checked the empty checkout against the chess engine direction.",
+    "",
+    "Decision: How should the engine be used first?",
+    "Evidence: The project has no CLI, library API, or UCI entrypoint yet.",
+    "- UCI protocol over stdin/stdout (Recommended) — Plugs into chess GUIs and automated matches.",
+    "- Interactive terminal CLI — Play right in the terminal.",
+    "",
+    "Decision: Which board representation should we commit to?",
+    "Evidence: Changing board layout later rewrites every move generator.",
+    "- Bitboards (u64) (Recommended) — Best performance ceiling in Rust.",
+    "- 8x8 mailbox array — Simpler initial code, slower search later.",
+  ].join("\n");
+  const tailoredTask =
+    "Create src/bitboard.rs with Bitboard(u64) and UCI scaffolding, then verify with cargo test.";
+  const executionReply = "Created src/bitboard.rs and verified with cargo test.";
+  const expectedDecisionPrompt = decisionReplyMessage([
+    {
+      question: "How should the engine be used first?",
+      choice: "UCI protocol over stdin/stdout",
+    },
+    {
+      question: "Which board representation should we commit to?",
+      choice: "Bitboards with perft verification",
+    },
+  ]);
+
+  const { server, launch } = await setup((request) => {
+    const input = requestText(request);
+    if (input === expectedDecisionPrompt) {
+      return {
+        text: `Using UCI + bitboards with perft verification.\n\nTask: ${tailoredTask}`,
+      };
+    }
+    if (input.startsWith(DEFAULT_SUGGESTION_PROMPTS.start)) {
+      return { text: executionReply };
+    }
+    return { text: decisionReply };
+  });
+
+  let app = await launch();
+  try {
+    let page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByLabel("Project direction", { exact: true }).fill(chessDirection);
+    await page.getByRole("button", { name: "Build", exact: true }).click();
+
+    const card = () => page.getByRole("form", { name: "Decisions needed" });
+    await expect(card()).toBeVisible();
+    await expect(page.locator(".timeline-item--assistant")).toContainText(
+      "Checked the empty checkout against the chess engine direction.",
+    );
+    await expect(card().getByText("Recommended")).toHaveCount(2);
+    await expect(card().getByRole("button", { name: "Propose task" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Try this" })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("decision-card.png"), scale: "css" });
+
+    // Unanswered Decision Cards persist across restart directly from the JSONL session file.
+    await app.close();
+    app = await launch();
+    page = await app.firstWindow();
+    await expect(card()).toBeVisible();
+    await expect(card().getByRole("button", { name: "Propose task" })).toBeDisabled();
+
+    // Selecting only one fork keeps submission blocked until all forks are answered.
+    await card()
+      .getByRole("radio", { name: /UCI protocol over stdin\/stdout/ })
+      .check();
+    await expect(card().getByRole("button", { name: "Propose task" })).toBeDisabled();
+
+    // Custom "Other…" answer unlocks Propose task and can optionally save choices to direction.
+    const secondFork = card().locator("fieldset").nth(1);
+    await secondFork.getByRole("radio", { name: "Other…" }).check();
+    const customInput = secondFork.getByRole("textbox", {
+      name: "Custom answer for Which board representation should we commit to?",
+    });
+    await expect(customInput).toBeFocused();
+    await expect(card().getByRole("button", { name: "Propose task" })).toBeDisabled();
+    await customInput.fill("Bitboards with perft verification");
+    await expect(card().getByRole("button", { name: "Propose task" })).toBeEnabled();
+    await card().getByRole("checkbox", { name: "Add choices to Project Direction" }).check();
+    await card().getByRole("button", { name: "Propose task" }).click();
+
+    const proposal = page.getByRole("region", { name: "Suggested task" });
+    await expect(proposal).toBeVisible();
+    await expect(proposal.locator(".task-proposal__text")).toHaveText(tailoredTask);
+    await expect(card()).toHaveCount(0);
+
+    // Direction header reflects the saved decisions for future fresh-context cycles.
+    await expect(page.getByRole("button", { name: "Edit project direction" })).toContainText(
+      "UCI protocol over stdin/stdout",
+    );
+
+    // Decision continuation stays in the same discovery context (no fresh-context reset).
+    expect(server.requests).toHaveLength(2);
+    const decideRequest = server.requests[1]!;
+    expect(requestText(decideRequest)).toBe(expectedDecisionPrompt);
+    expect(decideRequest.messages.some(({ content }) => content.includes(decisionReply))).toBe(
+      true,
+    );
+
+    // Starting the resulting task passes original discovery + director decisions into fresh execution.
+    await proposal.getByRole("button", { name: "Start task" }).click();
+    await expect(page.locator(".timeline-item--assistant").last()).toContainText(executionReply);
+    expect(server.requests).toHaveLength(3);
+    const executionRequest = server.requests[2]!;
+    const executionMessages = executionRequest.messages
+      .filter(({ role }) => role === "user")
+      .map(({ content }) => content)
+      .join("\n\n");
+    expect(executionMessages).toContain("Director decisions:");
+    expect(executionMessages).toContain(
+      "- How should the engine be used first: UCI protocol over stdin/stdout",
+    );
+    expect(executionMessages).toContain(
+      "- Which board representation should we commit to: Bitboards with perft verification",
+    );
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("Maintain Decision Card supports Let Pi decide in the same discovery context", async () => {
+  const maintainFork = [
+    "Found chunk re-baking stalls during sun-angle updates in src/gfx/renderer.rs.",
+    "",
+    "Decision: How should we handle runtime shadow updates?",
+    "Evidence: Re-baking all chunks across 64 sun buckets causes frame spikes.",
+    "- Static baked sun angle (Recommended) — Eliminates frame spikes immediately.",
+    "- Amortized 1-chunk-per-frame rebake — Keeps moving shadows with added complexity.",
+  ].join("\n");
+  const delegatedTask = "Switch update_chunks to static baked shadows and add a regression test.";
+
+  const { server, launch } = await setup((request) => {
+    const input = requestText(request);
+    if (input === DELEGATE_DECISION_INSTRUCTION) {
+      return {
+        text: `Choosing static baked shadows for frame stability.\n\nTask: ${delegatedTask}`,
+      };
+    }
+    return { text: maintainFork };
+  });
+
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Maintain", exact: true }).click();
+
+    const card = page.getByRole("form", { name: "Decision needed" });
+    await expect(card).toBeVisible();
+    await card.getByRole("button", { name: "Let Pi decide" }).click();
+
+    const proposal = page.getByRole("region", { name: "Suggested task" });
+    await expect(proposal).toBeVisible();
+    await expect(proposal.locator(".task-proposal__text")).toHaveText(delegatedTask);
+    expect(server.requests).toHaveLength(2);
+    expect(requestText(server.requests[1]!)).toBe(DELEGATE_DECISION_INSTRUCTION);
+    expect(server.requests[1]!.messages.some(({ content }) => content.includes(maintainFork))).toBe(
+      true,
+    );
   } finally {
     await app.close();
     await server.close();

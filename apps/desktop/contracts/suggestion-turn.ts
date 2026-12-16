@@ -5,7 +5,30 @@ import type {
   ProjectSuggestionSource,
   ProjectTaskSource,
 } from "./code-suggestion";
-import type { SuggestionPromptAction } from "./suggestion-prompts";
+import { decisionReplyBody, type SuggestionPromptAction } from "./suggestion-prompts";
+
+export interface DecisionSelection {
+  readonly question: string;
+  readonly choice: string;
+}
+
+export interface DecisionOption {
+  readonly label: string;
+  readonly tradeoff?: string;
+  readonly recommended?: true;
+}
+
+export interface DecisionFork {
+  readonly question: string;
+  readonly evidence?: string;
+  readonly options: readonly DecisionOption[];
+}
+
+export interface SuggestedDecision {
+  readonly messageId: string;
+  readonly audit: string;
+  readonly forks: readonly DecisionFork[];
+}
 
 export type SuggestionAction =
   | {
@@ -22,15 +45,23 @@ export type SuggestionAction =
        */
       readonly files?: readonly string[];
     }
-  | { readonly action: "another"; readonly messageId: string };
+  | { readonly action: "another"; readonly messageId: string }
+  | {
+      readonly action: "decide";
+      readonly messageId: string;
+      readonly selections: readonly DecisionSelection[];
+      readonly saveToDirection?: boolean;
+    }
+  | { readonly action: "delegate-decision"; readonly messageId: string };
 
 export const SUGGESTION_MESSAGE_TAGS = {
   "next-step": "pi-gui.suggestion.build",
   maintain: "pi-gui.suggestion.maintain",
   another: "pi-gui.suggestion.another",
+  decide: "pi-gui.suggestion.decide",
   prepare: "pi-gui.suggestion.prepare",
   start: "pi-gui.suggestion.try",
-} as const satisfies Record<Exclude<SuggestionPromptAction, "refine-direction">, string>;
+} as const satisfies Record<Exclude<SuggestionPromptAction, "refine-direction"> | "decide", string>;
 
 type SuggestionTranscriptItem =
   | SessionTranscriptMessage
@@ -92,7 +123,8 @@ export function latestSuggestionTurn(
     if (
       tag !== SUGGESTION_MESSAGE_TAGS["next-step"] &&
       tag !== SUGGESTION_MESSAGE_TAGS.maintain &&
-      tag !== SUGGESTION_MESSAGE_TAGS.another
+      tag !== SUGGESTION_MESSAGE_TAGS.another &&
+      tag !== SUGGESTION_MESSAGE_TAGS.decide
     ) {
       return;
     }
@@ -108,14 +140,20 @@ export function latestSuggestionTurn(
   }
 }
 
-/** Follow consecutive alternatives back to their scoped Build or Maintain request.
+/** Follow consecutive alternatives and decisions back to their scoped Build or Maintain request.
  * Never borrow context across a separate conversation or a fresh start. */
 export function discoveryReference(transcript: readonly SuggestionTranscriptItem[]) {
+  const decisions: string[] = [];
   for (let i = transcript.length - 1; i >= 0; i--) {
     const item = transcript[i];
     if (separatesSuggestionContext(item)) return;
     if (item?.kind !== "message" || item.role !== "user") continue;
     if (item.messageTag === SUGGESTION_MESSAGE_TAGS.another) continue;
+    if (item.messageTag === SUGGESTION_MESSAGE_TAGS.decide) {
+      const body = decisionReplyBody(item.text);
+      if (body) decisions.unshift(body);
+      continue;
+    }
     if (
       item.messageTag !== SUGGESTION_MESSAGE_TAGS["next-step"] &&
       item.messageTag !== SUGGESTION_MESSAGE_TAGS.maintain
@@ -124,8 +162,9 @@ export function discoveryReference(transcript: readonly SuggestionTranscriptItem
     const request = item.text.endsWith("\n\n" + TOOL_CALL_GUIDANCE)
       ? item.text.slice(0, -TOOL_CALL_GUIDANCE.length - 2)
       : item.text;
-    const text = "Original discovery request (context only)\n" + request;
-    // Retain the selection at the end of unusually long custom prompts.
+    const resolved = decisions.length ? `\n\nDirector decisions:\n${decisions.join("\n")}` : "";
+    const text = "Original discovery request (context only)\n" + request + resolved;
+    // Retain the selection and director decisions at the end of unusually long custom prompts.
     if (text.length <= MAX_TASK_DRAFT_LENGTH) return text;
     const prefix = text.slice(0, 4000) + "\n… [excerpt omitted] …\n";
     return prefix + text.slice(prefix.length - MAX_TASK_DRAFT_LENGTH);
@@ -134,6 +173,112 @@ export function discoveryReference(transcript: readonly SuggestionTranscriptItem
 
 export function printedToolCall(text: string): boolean {
   return /^\s*(?:<tool_call\b|<function=)/i.test(text);
+}
+
+const DECISION_HEADER = /^(?:\*{0,2}|#{1,4}\s*)Decision(?:\s+\d+)?:\*{0,2}[ \t]+(.+)$/i;
+const EVIDENCE_HEADER = /^\*{0,2}Evidence:\*{0,2}[ \t]+(.+)$/i;
+const OPTION_BULLET = /^(?:[-*•]|\d+[.)])[ \t]+(.+)$/;
+const RECOMMENDED_MARKER = /\s*(?:\(\s*recommended\s*\)|\[\s*recommended\s*\])/i;
+const RECOMMENDED_MARKER_GLOBAL = /\s*(?:\(\s*recommended\s*\)|\[\s*recommended\s*\])/gi;
+
+function stripOuterBold(text: string): string {
+  const trimmed = text.trim();
+  const match = /^\*\*(.+)\*\*$/.exec(trimmed);
+  return match?.[1]?.trim() ?? trimmed;
+}
+
+function parseDecisionOption(raw: string): DecisionOption | undefined {
+  if (/```|~~~|<tool_call\b|<function=/i.test(raw)) return;
+  const separator = /\s+(?:—|–|--|-)\s+/.exec(raw);
+  const rawLabel = separator ? raw.slice(0, separator.index) : raw;
+  const rawTradeoff = separator ? raw.slice(separator.index + separator[0].length).trim() : "";
+  const recommended =
+    RECOMMENDED_MARKER.test(rawLabel) ||
+    (!separator && RECOMMENDED_MARKER.test(raw)) ||
+    RECOMMENDED_MARKER.test(rawTradeoff);
+  const cleanLabel = stripOuterBold(rawLabel.replace(RECOMMENDED_MARKER_GLOBAL, "").trim());
+  const cleanTradeoff = rawTradeoff.replace(RECOMMENDED_MARKER_GLOBAL, "").trim();
+  if (!cleanLabel || cleanLabel.length > 240 || cleanTradeoff.length > 500) return;
+  return {
+    label: cleanLabel,
+    ...(cleanTradeoff ? { tradeoff: cleanTradeoff } : {}),
+    ...(recommended ? { recommended: true as const } : {}),
+  };
+}
+
+/** Only structured Decision blocks from settled discovery render a Decision Card. */
+export function suggestedDecision(
+  turn: ReturnType<typeof latestSuggestionTurn>,
+): SuggestedDecision | undefined {
+  if (!turn?.reply || turn.retry || turn.preparedTask) return;
+  const text = turn.reply.text.trimEnd();
+  if (text.length > MAX_TASK_DRAFT_LENGTH || /<tool_call\b|<function=/i.test(text)) return;
+  const lines = text.split(/\r?\n/);
+  const firstDecisionIndex = lines.findIndex((line) => DECISION_HEADER.test(line.trim()));
+  if (firstDecisionIndex < 0) return;
+  const auditLines = lines.slice(0, firstDecisionIndex);
+  const blockLines = lines.slice(firstDecisionIndex);
+  if (blockLines.some((line) => /^\s*Task:/i.test(line) || /```|~~~/i.test(line))) return;
+
+  const forks: DecisionFork[] = [];
+  let current: { question: string; evidence?: string; options: DecisionOption[] } | undefined;
+
+  const flush = () => {
+    if (!current) return true;
+    if (current.options.length < 2 || current.options.length > 5) return false;
+    const seen = new Set<string>();
+    for (const option of current.options) {
+      const normalized = option.label.toLowerCase();
+      if (seen.has(normalized)) return false;
+      seen.add(normalized);
+    }
+    forks.push({
+      question: current.question,
+      ...(current.evidence ? { evidence: current.evidence } : {}),
+      options: current.options,
+    });
+    current = undefined;
+    return true;
+  };
+
+  for (const rawLine of blockLines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const header = DECISION_HEADER.exec(line);
+    if (header) {
+      if (!flush()) return;
+      const question = stripOuterBold(header[1] ?? "")
+        .replace(/\*+$/, "")
+        .trim();
+      if (!question || question.length > 500) return;
+      current = { question, options: [] };
+      continue;
+    }
+    if (!current) return;
+    const evidence = EVIDENCE_HEADER.exec(line);
+    if (evidence && current.options.length === 0 && !current.evidence) {
+      const detail = stripOuterBold(evidence[1] ?? "")
+        .replace(/\*+$/, "")
+        .trim();
+      if (!detail || detail.length > 600) return;
+      current.evidence = detail;
+      continue;
+    }
+    const bullet = OPTION_BULLET.exec(line);
+    if (bullet) {
+      const option = parseDecisionOption(bullet[1] ?? "");
+      if (!option) return;
+      current.options.push(option);
+      continue;
+    }
+    return;
+  }
+  if (!flush() || forks.length === 0 || forks.length > 3) return;
+  return {
+    messageId: turn.reply.id,
+    audit: auditLines.join("\n").trim(),
+    forks,
+  };
 }
 
 /** Only an explicit, complete proposal can skip the rewrite. Keep free-form replies editable. */
@@ -149,7 +294,7 @@ export function suggestedTask(turn: ReturnType<typeof latestSuggestionTurn>) {
     task.length > MAX_TASK_DRAFT_LENGTH ||
     /[?？]$/.test(task) ||
     /<tool_call\b|<function=|```|~~~/i.test(text) ||
-    lines.some((line) => /^\s*Task:/i.test(line))
+    lines.some((line) => /^\s*Task:/i.test(line) || DECISION_HEADER.test(line.trim()))
   )
     return;
   return { messageId: turn.reply.id, reason: lines.join("\n").trimEnd(), text: task };

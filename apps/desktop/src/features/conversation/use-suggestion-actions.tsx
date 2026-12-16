@@ -8,10 +8,13 @@ import type { PiDesktopApi } from "../../../contracts/ipc";
 import {
   discoveryReference,
   latestSuggestionTurn,
+  suggestedDecision,
   suggestedTask,
+  type DecisionSelection,
   type SuggestionAction,
 } from "../../../contracts/suggestion-turn";
 import type { TimelineTranscriptItem } from "../../../contracts/timeline-types";
+import { suggestionGoalChanges } from "../workbench/project-goal";
 import { TaskDraft } from "./task-draft";
 
 interface Draft {
@@ -148,15 +151,47 @@ export function useSuggestionActions(
   const canRetry = active && !session?.archivedAt && !running && !waiting && !draft;
   const onSuggest = active && !session?.archivedAt && !running && !draft ? open : undefined;
   const proposal = useMemo(() => {
+    if (!onSuggest || waiting) return;
     const task = suggestedTask(suggestion);
-    if (!task || !onSuggest || waiting) return;
-    return {
-      ...task,
-      start: () => act({ action: "create-task", text: task.text, source: reference ?? {} }),
-      edit: () => begin(reference, task.text, task.text),
-      another: () => act({ action: "another", messageId: task.messageId }),
-    };
-  }, [suggestion, onSuggest, waiting, act, reference, begin]);
+    if (task) {
+      return {
+        kind: "task" as const,
+        ...task,
+        start: () => act({ action: "create-task", text: task.text, source: reference ?? {} }),
+        edit: () => begin(reference, task.text, task.text),
+        another: () => act({ action: "another", messageId: task.messageId }),
+      };
+    }
+    const decision = suggestedDecision(suggestion);
+    if (decision) {
+      return {
+        kind: "decision" as const,
+        ...decision,
+        submit: (selections: readonly DecisionSelection[], saveToDirection: boolean) => {
+          if (!key) return;
+          send({
+            action: "decide",
+            messageId: decision.messageId,
+            selections,
+            ...(saveToDirection ? { saveToDirection: true } : {}),
+          })
+            .catch((error: unknown) => {
+              setFailure({
+                key,
+                detail:
+                  error instanceof Error
+                    ? error.message.replace(/^Error invoking remote method .*?: Error: /, "")
+                    : "Couldn’t send this decision.",
+              });
+            })
+            .finally(() => {
+              if (saveToDirection) suggestionGoalChanges.dispatchEvent(new Event("change"));
+            });
+        },
+        delegate: () => act({ action: "delegate-decision", messageId: decision.messageId }),
+      };
+    }
+  }, [suggestion, onSuggest, waiting, act, send, key, reference, begin]);
   return {
     act,
     review: (initialText: string) => begin(reference, initialText),

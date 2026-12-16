@@ -15,11 +15,15 @@ import type {
 } from "../../../contracts/timeline-types";
 import { CREATED_TASK_TAG } from "../../../contracts/code-suggestion";
 import {
+  DECISION_REPLY_INSTRUCTION,
   DEFAULT_SUGGESTION_PROMPTS,
+  DELEGATE_DECISION_INSTRUCTION,
   approvedTaskText,
+  decisionReplyBody,
   retryTaskText,
 } from "../../../contracts/suggestion-prompts";
 import { printedToolCall, SUGGESTION_MESSAGE_TAGS } from "../../../contracts/suggestion-turn";
+import { DecisionCard } from "./decision-card";
 import type { ScheduledTaskOrigin } from "../../../contracts/scheduled-tasks";
 import { parseCrossProjectMessage } from "../../../contracts/thread-message";
 import { extensionToolRowLabel } from "../../../contracts/tool-labels";
@@ -68,6 +72,20 @@ const workflowRequests = [
 // Fold only the stock instruction. Keep the user's direction, references and task visible.
 function defaultRequest({ messageTag, text }: SessionTranscriptMessage) {
   if (!messageTag) return;
+  if (messageTag === SUGGESTION_MESSAGE_TAGS.decide) {
+    const body = decisionReplyBody(text);
+    if (body !== undefined) {
+      return {
+        instruction:
+          text === DELEGATE_DECISION_INSTRUCTION
+            ? DELEGATE_DECISION_INSTRUCTION
+            : DECISION_REPLY_INSTRUCTION,
+        body,
+        label: "Decision",
+      };
+    }
+    return;
+  }
   const request = workflowRequests.find(([tag]) => tag === messageTag);
   if (!request) return;
   const [, action, label] = request;
@@ -198,7 +216,9 @@ function TimelineMessage({
 }) {
   const articleRef = useRef<HTMLElement | null>(null);
   const proposal = useContext(ProposalContext);
-  const task = proposal?.messageId === item.id ? proposal : undefined;
+  const activeProposal = proposal?.messageId === item.id ? proposal : undefined;
+  const task = activeProposal?.kind === "task" ? activeProposal : undefined;
+  const decision = activeProposal?.kind === "decision" ? activeProposal : undefined;
   const crossProject = useMemo(
     () => (item.role === "user" ? parseCrossProjectMessage(item.text) : null),
     [item.role, item.text],
@@ -317,15 +337,18 @@ function TimelineMessage({
     );
   }
   const forkable = sourceMessageIndex !== undefined;
+  const markdownText = task ? task.reason : decision ? decision.audit : item.text;
   return (
     <article className="timeline-item timeline-item--assistant" ref={articleRef}>
-      <MessageMarkdown
-        annotationRoot
-        suggestionMessageId={item.sourceMessageId ?? item.id}
-        onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
-        text={task ? task.reason : item.text}
-        workspacePath={workspacePath}
-      />
+      {markdownText ? (
+        <MessageMarkdown
+          annotationRoot
+          suggestionMessageId={item.sourceMessageId ?? item.id}
+          onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
+          text={markdownText}
+          workspacePath={workspacePath}
+        />
+      ) : null}
       {task && (
         <section className="task-proposal" aria-label="Suggested task">
           <strong>Suggested task</strong>
@@ -346,6 +369,14 @@ function TimelineMessage({
             </button>
           </div>
         </section>
+      )}
+      {decision && (
+        <DecisionCard
+          key={decision.messageId}
+          forks={decision.forks}
+          onSubmit={decision.submit}
+          onDelegate={decision.delegate}
+        />
       )}
       {forkable || item.text.trim() ? (
         <div className="timeline-item__actions">
@@ -368,7 +399,9 @@ function TimelineMessage({
             </button>
           ) : null}
           {item.text.trim() ? <MessageCopyButton text={item.text} /> : null}
-          {!task && item.text.trim() && !item.incomplete && <ReplyTaskButton message={item} />}
+          {!task && !decision && item.text.trim() && !item.incomplete && (
+            <ReplyTaskButton message={item} />
+          )}
         </div>
       ) : null}
       {markers}

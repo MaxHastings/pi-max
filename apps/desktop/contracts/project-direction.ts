@@ -59,6 +59,32 @@ export function directionContext({ text, objectives, focus }: DirectionDraft) {
   return [text, work].filter(Boolean).join("\n\n");
 }
 
+export function appendDirectionDecisions(
+  draft: DirectionDraft,
+  selections: readonly { readonly question: string; readonly choice: string }[],
+): DirectionDraft {
+  const existing = new Set(
+    draft.text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean),
+  );
+  const additions: string[] = [];
+  for (const { question, choice } of selections) {
+    const line = `- ${question.replace(/[?？]+$/, "").trim()}: ${choice.trim()}`;
+    if (line.length > 3 && !existing.has(line)) {
+      existing.add(line);
+      additions.push(line);
+    }
+  }
+  if (!additions.length) return draft;
+  const base = draft.text.trimEnd();
+  return readDirection({
+    ...draft,
+    text: base ? `${base}\n${additions.join("\n")}` : additions.join("\n"),
+  });
+}
+
 // Only the new text is sent for refinement. The response has no authority
 // over the existing list, even if the model invents ids or removal instructions.
 export function mergeRefinement(

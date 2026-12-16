@@ -2,20 +2,48 @@ import type { SessionTranscriptRole } from "@pi-gui/session-driver";
 import { CREATED_TASK_TAG } from "./code-suggestion";
 
 const proposal =
-  'Explain why in one sentence. If you have a concrete next step, finish with a separate plain line starting with "Task: " followed by one clear, unambiguous instruction including how to check it. Use the user’s language after the label. Omit the task line if you need clarification or have no recommendation.';
+  'Explain what you observed in the repo and why in one or two sentences. Before writing a "Task:" line, check whether your proposed change would silently choose a major product or architectural commitment not settled by the direction or existing code (such as core data representation, algorithm/architecture family, language/runtime/framework, user-facing interface or protocol, a competing performance/complexity trade-off, a pivot collision with existing code, or what direction to take once the current one is met). If so, DO NOT write a "Task:" line or hide the choice behind an example like "e.g., ..."; finish with 1 to 3 decision blocks instead:\nDecision: <focused question>\nEvidence: <one short sentence citing what you observed in the repo or direction>\n- <short option> (Recommended) — <concise trade-off>\n- <short option> — <concise trade-off>\nInclude "(Recommended)" only when repo evidence clearly favors one option. Never ask about naming, code style, folder layout, or small refactors easily changed later. When no major fork is open, finish with a separate plain line starting with "Task: " followed by one clear, complete, unambiguous instruction including how to check it. Use the user’s language after the label. Never include both "Decision:" and "Task:" in the same reply. Omit both if you have no recommendation.';
 const discoveryScope = `Use existing code as context and follow the current direction even if it changes course. Check relevant source with a few focused lookups relative to the project root. Skip build output and .git. ${proposal}`;
 
 export const DEFAULT_SUGGESTION_PROMPTS = {
   "refine-direction":
     "Clarify this project direction in no more than a few sentences. Preserve its intent.",
-  "next-step": `Identify the intended workflow from the direction and available docs and source. Check what already works. Propose one clear, observable missing step in that workflow, even for a new project. Avoid inventing a different interface. If missing context would change the choice, ask one focused question instead of proposing a task. ${discoveryScope}`,
-  maintain: `Check the current files for a concrete obstacle to the project direction. If the goal is met or you cannot verify a blocker, say so and stop without proposing a task. Otherwise explain what is blocked and suggest a concrete fix. ${discoveryScope}`,
+  "next-step": `Identify the intended workflow from the direction and available docs and source. Check what already works. If a major product or architectural choice is still open—or the current direction is already met—surface 1 to 3 concise Decision blocks backed by repo evidence instead of guessing. Otherwise propose one clear, observable, complete missing step in that workflow. Avoid inventing a different interface. ${discoveryScope}`,
+  maintain: `Check the current files for a concrete obstacle to the project direction. If the goal is met or you cannot verify a blocker, say so and stop without proposing a task. Otherwise explain what is blocked and either surface 1 to 3 concise Decision blocks backed by repo evidence when fixing it involves a real technical trade-off or pivot collision, or suggest one concrete fix when the path is clear. ${discoveryScope}`,
   another: `Given the same context, suggest one different step. ${proposal}`,
   prepare:
     "Turn this into one concise, actionable development task. Keep the original scope and include a way to verify the result.",
   start:
     "Complete only the approved task. Start with the named files and expand only for a specific missing dependency or question. If a requirement or convention is ambiguous, ask or state your assumption explicitly instead of silently guessing. Preserve unrelated work and the Git index. Files already staged, modified or untracked at task start are protected. Read those files first and change them only with the edit tool. Do not use write or shell commands to rewrite them. Run formatters in check mode on those files. Use the project for edits and the system temp directory via its environment variable for scratch. Respect the user's verification plan. Otherwise run the narrowest check that honestly covers the change and a nearby case. Repeat a failed action only when something relevant changes. Report the change, how to try it and any failed or missing checks. Stop there.",
 };
+
+export const DECISION_REPLY_INSTRUCTION =
+  'Use these decisions to propose one clear, complete next step now. Explain briefly and finish with a separate plain line starting with "Task: " followed by one clear, unambiguous instruction including how to check it. Use the user’s language after the label. Only ask another Decision if a genuinely new one-way-door blocker appeared.';
+
+export const DELEGATE_DECISION_INSTRUCTION =
+  'Make the best call yourself based on the live repo and project direction, briefly state what you chose and why, and finish with a separate plain line starting with "Task: " followed by one clear, unambiguous instruction including how to check it. Use the user’s language after the label.';
+
+export function formatDecisionSelections(
+  selections: readonly { readonly question: string; readonly choice: string }[],
+): string {
+  return selections
+    .map(({ question, choice }) => `- ${question.replace(/[?？]+$/, "").trim()}: ${choice.trim()}`)
+    .join("\n");
+}
+
+export function decisionReplyMessage(
+  selections: readonly { readonly question: string; readonly choice: string }[],
+): string {
+  return `${DECISION_REPLY_INSTRUCTION}\n\n${formatDecisionSelections(selections)}`;
+}
+
+export function decisionReplyBody(text: string): string | undefined {
+  if (text === DELEGATE_DECISION_INSTRUCTION) return "Let Pi decide based on the repo.";
+  const prefix = `${DECISION_REPLY_INSTRUCTION}\n\n`;
+  if (!text.startsWith(prefix)) return undefined;
+  const body = text.slice(prefix.length).trim();
+  return body || undefined;
+}
 
 export type SuggestionPromptAction = keyof typeof DEFAULT_SUGGESTION_PROMPTS;
 export type SuggestionPrompts = Readonly<Record<SuggestionPromptAction, string>>;
