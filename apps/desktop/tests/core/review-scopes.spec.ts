@@ -50,13 +50,13 @@ async function openReview(
 }
 
 function fileRow(panel: Locator, path: string): Locator {
-  return panel.locator(".diff-panel__file").filter({
+  return panel.locator(".review-file-card").filter({
     has: panel.page().getByRole("checkbox", { name: `Mark ${path} reviewed`, exact: true }),
   });
 }
 
 async function openFile(panel: Locator, path: string): Promise<void> {
-  await fileRow(panel, path).locator(".diff-panel__file-name").click();
+  await fileRow(panel, path).scrollIntoViewIfNeeded();
 }
 
 async function chooseBranch(window: Page, baseRef: string): Promise<void> {
@@ -76,7 +76,7 @@ test("Uncommitted preserves staged and unstaged changes that cancel each other",
   const { harness, window, panel } = await openReview(workspacePath);
   try {
     await expect(reviewScopeButton(window)).toHaveText("Uncommitted");
-    await expect(panel.locator(".diff-panel__file")).toHaveCount(1);
+    await expect(panel.locator(".review-file-card")).toHaveCount(1);
     await openFile(panel, "result.txt");
     await expect(panel).toContainText("staged and unstaged changes cancel each other");
     const diff = panel.getByRole("region", { name: "Diff", exact: true });
@@ -173,9 +173,9 @@ test("Branch compares committed revisions and reports a missing base explicitly"
     await chooseBranch(window, "release-base");
     await expect(await reviewComparisonIdentity(window)).toContainText("release-base");
     await window.keyboard.press("Escape");
-    await expect(panel.locator(".diff-panel__file")).toHaveCount(1);
+    await expect(panel.locator(".review-file-card")).toHaveCount(1);
     await openFile(panel, "result.txt");
-    const patch = panel.getByRole("region", { name: "Diff", exact: true });
+    const patch = fileRow(panel, "result.txt").getByRole("region", { name: "Diff", exact: true });
     await expect(patch).toContainText("committed feature revision");
     await expect(patch).not.toContainText("unsaved working revision");
     await expect(panel.getByRole("button", { name: /^(Stage|Staged|Unstage)$/ })).toHaveCount(0);
@@ -183,12 +183,12 @@ test("Branch compares committed revisions and reports a missing base explicitly"
     await expect(panel.getByTestId("diff-panel-counter")).toHaveText("Reviewed 1 of 1");
 
     await chooseReviewScope(window, "Uncommitted");
-    await expect(panel.locator(".diff-panel__file")).toHaveCount(2);
+    await expect(panel.locator(".review-file-card")).toHaveCount(2);
     await expect(fileRow(panel, "result.txt").getByRole("checkbox")).not.toBeChecked();
     await openFile(panel, "result.txt");
-    await expect(panel.getByRole("region", { name: "Diff", exact: true })).toContainText(
-      "unsaved working revision",
-    );
+    await expect(
+      fileRow(panel, "result.txt").getByRole("region", { name: "Diff", exact: true }),
+    ).toContainText("unsaved working revision");
 
     await chooseBranch(window, "missing-review-base");
     await expect(panel.getByTestId("changed-files-unavailable")).toContainText(
@@ -256,7 +256,7 @@ test("binary, oversized, and conflicted files show incomplete review coverage", 
   await writeFile(join(workspacePath, "oversized.txt"), Buffer.alloc(8 * 1024 * 1024 + 1, "x"));
   const { harness, panel } = await openReview(workspacePath);
   try {
-    await expect(panel.locator(".diff-panel__file")).toHaveCount(3);
+    await expect(panel.locator(".review-file-card")).toHaveCount(3);
     await openFile(panel, "binary.bin");
     await expect(
       panel.getByTestId("review-coverage").filter({ hasText: "Binary file contents" }).first(),
@@ -319,7 +319,9 @@ test("choosing another review checkout preserves the task and terminal checkout"
     await expect(window.locator(".chat-header__title")).toHaveText("Review scope task");
     await expect(window.getByTestId("composer")).toHaveValue("Draft belongs to the original task");
     await openFile(panel, "linked-only.txt");
-    await panel.getByRole("button", { name: "Open in Files", exact: true }).click();
+    await fileRow(panel, "linked-only.txt")
+      .getByRole("button", { name: "Open in Files", exact: true })
+      .click();
     await expect(window.getByTestId("file-workbench-preview")).toContainText("linked changes");
     await selectSidePanel(window, "Terminal");
     const terminal = window.getByTestId("integrated-terminal");
@@ -347,7 +349,7 @@ test("an existing task without captures shows Last turn as unavailable", async (
     await chooseReviewScope(window, "Last Turn");
     await expect(panel.getByTestId("changed-files-unavailable")).toBeVisible();
     await expect(panel.getByTestId("changed-files-unavailable")).toContainText(/captur|turn/i);
-    await expect(panel.locator(".diff-panel__file")).toHaveCount(0);
+    await expect(panel.locator(".review-file-card")).toHaveCount(0);
     await expect(panel.getByText("No changes", { exact: true })).toHaveCount(0);
     await chooseReviewScope(window, "Uncommitted");
     await expect(fileRow(panel, "manual.txt")).toBeVisible();
@@ -375,6 +377,7 @@ test("large changed-file lists scroll with bounded row layout and expandable cov
   }
   const { harness, window, panel } = await openReview(workspacePath);
   try {
+    await panel.getByRole("button", { name: "Show file tree", exact: true }).click();
     const rows = panel.locator(".diff-panel__file");
     await expect(rows).toHaveCount(2000, { timeout: 30_000 });
     const notice = panel.getByTestId("review-coverage").first();
@@ -411,9 +414,11 @@ test("large changed-file lists scroll with bounded row layout and expandable cov
     await expect(lastReviewed).toHaveAccessibleName("Mark file-1999.txt reviewed");
     await lastRow.locator(".diff-panel__file-name").focus();
     await window.keyboard.press("Enter");
-    await expect(panel.getByRole("region", { name: "Diff", exact: true })).toContainText(
-      "source 1999",
-    );
+    await expect(
+      panel
+        .locator('.review-file-card[data-review-path="file-1999.txt"]')
+        .getByRole("region", { name: "Diff", exact: true }),
+    ).toContainText("source 1999");
     await expect(lastRow).toBeInViewport();
     await lastReviewed.click();
     try {

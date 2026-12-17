@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type {
   DiffPanelFileRequest,
   DiffPanelSelection,
@@ -10,16 +10,28 @@ import type {
   ReviewCoverage,
   ReviewFileEntry,
   ReviewFileResult,
+  ReviewFileStatus,
   ReviewIssue,
   ReviewResult,
   ReviewScope,
 } from "../../../contracts/review";
 import { isWorkingReviewScope, reviewStageActions } from "../../../contracts/review";
 import { InlineDiff } from "../../ui/diff-inline";
-import { ChevronDownIcon, FileIcon, MoreIcon, RefreshIcon, SidePanelIcon } from "../../ui/icons";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  FileIcon,
+  MoreIcon,
+  RefreshIcon,
+  SidePanelIcon,
+} from "../../ui/icons";
 import { extensionToLanguage } from "../../ui/syntax-highlight";
 import { formatPathForDisplay, ReviewFileTree, reviewTreeOrder } from "./review-file-tree";
 import { ReviewMenu } from "./review-menu";
+
+const EAGER_DIFF_COUNT = 12;
+const LARGE_DIFF_AUTO_COLLAPSE_THRESHOLD = 50;
+const LARGE_DIFF_INITIAL_EXPANDED = 25;
 
 interface DiffPanelProps {
   readonly workspaceId: string;
@@ -57,17 +69,21 @@ export function DiffPanel({
     readonly result: ReviewResult;
   } | null>(null);
   const [loading, setLoading] = useState(false);
-  const [fileResult, setFileResult] = useState<ReviewFileResult | null>(null);
-  const [fileLoading, setFileLoading] = useState(false);
+  const [fileResults, setFileResults] = useState<ReadonlyMap<string, ReviewFileResult | "loading">>(
+    () => new Map(),
+  );
+  const fileResultsRef = useRef(fileResults);
+  fileResultsRef.current = fileResults;
+  const [collapsedPaths, setCollapsedPaths] = useState<ReadonlySet<string>>(() => new Set());
   const [actionIssue, setActionIssue] = useState<ReviewIssue | null>(null);
-  const [busyFiles, setBusyFiles] = useState<ReadonlySet<string>>(new Set());
+  const [busyFiles, setBusyFiles] = useState<ReadonlySet<string>>(() => new Set());
   const [baseDraft, setBaseDraft] = useState(
     selection.scope.kind === "branch" ? (selection.scope.baseRef ?? "") : "",
   );
   const requestNonce = useRef(0);
-  // A focus that arrives while other work is running is kept and re-read once that work ends.
   const quietPending = useRef(false);
-  const fileNonce = useRef(0);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const cardRefs = useRef(new Map<string, HTMLElement>());
   const [treeVisible, setTreeVisible] = useReviewTreeVisible();
   const selectedCheckout = contexts.find(
     (context) => context.workspace.id === selection.workspaceId,
@@ -77,30 +93,75 @@ export function DiffPanel({
   const review = result?.state === "available" ? result : null;
   const reviewRef = useRef(review);
   reviewRef.current = review;
-  // Without a chosen file in this comparison (none yet, or it was staged away or reverted),
-  // the diff shows the first file in the tree, as Codex does, without saving that default.
-  // A quiet refresh holds whichever file was on screen so new files don't take its place.
-  const [heldPath, setHeldPath] = useState<{ readonly queryKey: string; readonly path: string }>();
-  const shownFallback = heldPath?.queryKey === queryKey ? heldPath.path : null;
-  useEffect(() => setHeldPath(undefined), [selection.selectedPath]);
-  const selectedFile = useMemo(
-    () => (review ? pickReviewFile(review, [selection.selectedPath, shownFallback]) : undefined),
-    [review, selection.selectedPath, shownFallback],
-  );
-  const stale = actionIssue?.state === "stale" || fileResult?.state === "stale";
+
+  const orderedFiles = useMemo(() => {
+    if (!review) return [];
+    const byPath = new Map(review.files.map((file) => [file.path, file]));
+    return reviewTreeOrder(review.files)
+      .map((path) => byPath.get(path))
+      .filter((entry): entry is ReviewFileEntry => entry !== undefined);
+  }, [review]);
+
+  const stale =
+    actionIssue?.state === "stale" ||
+    Array.from(fileResults.values()).some(
+      (entry) => entry !== "loading" && entry.state === "stale",
+    );
 
   useEffect(() => {
     setBaseDraft(requestedScope.kind === "branch" ? (requestedScope.baseRef ?? "") : "");
   }, [requestedScope]);
 
+  const loadFileDiff = useCallback(
+    (comparison: AvailableReview, file: ReviewFileEntry) => {
+      const cacheKey = `${comparison.reviewId}:${file.id}`;
+      if (fileResultsRef.current.has(cacheKey)) return;
+      const nonce = requestNonce.current;
+      setFileResults((current) => {
+        if (current.has(cacheKey)) return current;
+        const next = new Map(current);
+        next.set(cacheKey, "loading");
+        return next;
+      });
+      void api.getReviewFile({ reviewId: comparison.reviewId, fileId: file.id }).then(
+        (next) => {
+          if (
+            requestNonce.current !== nonce ||
+            activeQueryKey.current !== queryKey ||
+            reviewRef.current?.reviewId !== comparison.reviewId
+          ) {
+            return;
+          }
+          setFileResults((current) => new Map(current).set(cacheKey, next));
+          if (next.state === "stale") setActionIssue(next);
+        },
+        (error: unknown) => {
+          if (
+            requestNonce.current !== nonce ||
+            activeQueryKey.current !== queryKey ||
+            reviewRef.current?.reviewId !== comparison.reviewId
+          ) {
+            return;
+          }
+          setFileResults((current) =>
+            new Map(current).set(cacheKey, {
+              state: "failed",
+              code: "review-file-read-failed",
+              message: errorMessage(error),
+            }),
+          );
+        },
+      );
+    },
+    [api, queryKey],
+  );
+
   const refresh = useCallback(() => {
     const nonce = ++requestNonce.current;
-    setHeldPath(undefined);
     quietPending.current = false;
-    fileNonce.current += 1;
     setLoading(true);
-    setFileResult(null);
-    setFileLoading(false);
+    setFileResults(new Map());
+    setCollapsedPaths(new Set());
     setActionIssue(null);
     setBusyFiles(new Set());
     if (!checkoutAvailable) {
@@ -125,6 +186,13 @@ export function DiffPanel({
         (next) => {
           if (requestNonce.current !== nonce || activeQueryKey.current !== queryKey) return;
           setLoaded({ queryKey, result: next });
+          if (
+            next.state === "available" &&
+            next.files.length > LARGE_DIFF_AUTO_COLLAPSE_THRESHOLD
+          ) {
+            const ordered = reviewTreeOrder(next.files);
+            setCollapsedPaths(new Set(ordered.slice(LARGE_DIFF_INITIAL_EXPANDED)));
+          }
           setLoading(false);
         },
         (error: unknown) => {
@@ -150,7 +218,6 @@ export function DiffPanel({
     refresh();
     return () => {
       requestNonce.current += 1;
-      fileNonce.current += 1;
     };
   }, [refresh]);
 
@@ -167,19 +234,38 @@ export function DiffPanel({
       refresh();
   }, [refresh, requestedScope, sessionStatus]);
 
-  // A quiet refresh swaps in the new comparison and the shown file's diff together, so the
-  // panel never blanks. It stands aside while a load or a file action is in flight.
+  // Eagerly load the first batch of diffs in parallel so normal turns render immediately.
+  useEffect(() => {
+    if (!review || loading || orderedFiles.length === 0) return;
+    for (const file of orderedFiles.slice(0, EAGER_DIFF_COUNT)) {
+      loadFileDiff(review, file);
+    }
+  }, [loadFileDiff, loading, orderedFiles, review]);
+
+  // Scroll smoothly to a requested/selected file and ensure its diff is loaded and expanded.
+  useEffect(() => {
+    const targetPath = selection.selectedPath;
+    if (!review || loading || !targetPath) return;
+    const file = review.files.find((entry) => entry.path === targetPath);
+    if (!file) return;
+    setCollapsedPaths((current) => {
+      if (!current.has(file.path)) return current;
+      const next = new Set(current);
+      next.delete(file.path);
+      return next;
+    });
+    loadFileDiff(review, file);
+    const element = cardRefs.current.get(file.path);
+    if (element) {
+      element.scrollIntoView({ block: "start" });
+    }
+  }, [fileRequest?.nonce, loadFileDiff, loading, review, selection.selectedPath]);
+
+  // Quiet background refresh on window focus.
   const loadingRef = useRef(loading);
   loadingRef.current = loading;
   const busyRef = useRef(busyFiles);
   busyRef.current = busyFiles;
-  const selectedPathRef = useRef(selection.selectedPath);
-  selectedPathRef.current = selection.selectedPath;
-  const shownPathRef = useRef(selectedFile?.path);
-  shownPathRef.current = selectedFile?.path;
-  const fileRequestNonceRef = useRef(fileRequest?.nonce);
-  fileRequestNonceRef.current = fileRequest?.nonce;
-  const prefetchedFileKey = useRef<string | null>(null);
   const quietInFlight = useRef(false);
   const actionCount = useRef(0);
   const refreshQuietlyRef = useRef<() => void>(() => undefined);
@@ -190,11 +276,8 @@ export function DiffPanel({
       return;
     }
     quietPending.current = false;
-    // The request nonce is left alone so actions against the comparison on screen still land.
     const requestAtStart = requestNonce.current;
     const actionsAtStart = actionCount.current;
-    // A load, scope change or file action (such as a reviewed mark) that started meanwhile may
-    // be newer than this read.
     const current = () =>
       requestNonce.current === requestAtStart &&
       activeQueryKey.current === queryKey &&
@@ -206,31 +289,13 @@ export function DiffPanel({
         checkoutId: selection.workspaceId,
         scope: requestedScope,
       });
-      const shown =
-        next.state === "available"
-          ? pickReviewFile(next, [selectedPathRef.current, shownPathRef.current])
-          : undefined;
-      const file =
-        next.state === "available" && shown
-          ? await api.getReviewFile({ reviewId: next.reviewId, fileId: shown.id })
-          : null;
       if (!current()) {
         if (activeQueryKey.current === queryKey) quietPending.current = true;
         return;
       }
-      fileNonce.current += 1;
-      prefetchedFileKey.current =
-        next.state === "available" && shown
-          ? fileKey(next.reviewId, shown.id, fileRequestNonceRef.current)
-          : null;
+      setFileResults(new Map());
       setLoaded({ queryKey, result: next });
-      if (shown && shown.path !== selectedPathRef.current)
-        setHeldPath({ queryKey, path: shown.path });
-      setFileResult(file);
-      setFileLoading(false);
-      setActionIssue((issue) =>
-        file?.state === "stale" ? file : issue?.state === "stale" ? null : issue,
-      );
+      setActionIssue((issue) => (issue?.state === "stale" ? null : issue));
     })()
       .catch(() => {
         // The comparison on screen stays; the Refresh button reports errors.
@@ -252,45 +317,10 @@ export function DiffPanel({
   useEffect(() => {
     if (!loading && busyFiles.size === 0 && quietPending.current) refreshQuietly();
   }, [busyFiles, loading, refreshQuietly]);
-  // The repository may have changed in another editor or terminal while pi-gui was in the
-  // background. The integrated terminal shares this side panel, so returning to Review reloads it.
   const refreshOnFocus = isWorkingReviewScope(requestedScope) || requestedScope.kind === "branch";
   useEffect(() => {
     if (refreshOnFocus) return api.onWindowFocused(refreshQuietly);
   }, [api, refreshOnFocus, refreshQuietly]);
-
-  useEffect(() => {
-    const key =
-      review && selectedFile ? fileKey(review.reviewId, selectedFile.id, fileRequest?.nonce) : null;
-    const prefetched = key !== null && key === prefetchedFileKey.current;
-    prefetchedFileKey.current = null;
-    if (prefetched && !loading) return;
-    const nonce = ++fileNonce.current;
-    setFileResult(null);
-    setFileLoading(false);
-    if (!review || !selectedFile || loading) return;
-    setFileLoading(true);
-    void api.getReviewFile({ reviewId: review.reviewId, fileId: selectedFile.id }).then(
-      (next) => {
-        if (fileNonce.current !== nonce || activeQueryKey.current !== queryKey) return;
-        setFileResult(next);
-        if (next.state === "stale") setActionIssue(next);
-        setFileLoading(false);
-      },
-      (error: unknown) => {
-        if (fileNonce.current !== nonce || activeQueryKey.current !== queryKey) return;
-        setFileResult({
-          state: "failed",
-          code: "review-file-read-failed",
-          message: errorMessage(error),
-        });
-        setFileLoading(false);
-      },
-    );
-    return () => {
-      fileNonce.current += 1;
-    };
-  }, [api, loading, queryKey, review?.reviewId, selectedFile?.id, fileRequest?.nonce]);
 
   const setBusy = (fileId: string, busy: boolean) => {
     if (busy) actionCount.current += 1;
@@ -393,7 +423,7 @@ export function DiffPanel({
       if (stillShowing(comparison, nonce))
         setActionIssue({
           state: "failed",
-          code: "review-open-file-failed",
+          code: "review-open-failed",
           message: errorMessage(error),
         });
     };
@@ -405,16 +435,30 @@ export function DiffPanel({
       reportError(error);
     }
   };
+
+  const toggleCollapse = (path: string) => {
+    setCollapsedPaths((current) => {
+      const next = new Set(current);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  };
+
+  const allCollapsed =
+    orderedFiles.length > 0 && orderedFiles.every((file) => collapsedPaths.has(file.path));
+  const toggleAllCollapsed = () => {
+    if (allCollapsed) setCollapsedPaths(new Set());
+    else setCollapsedPaths(new Set(orderedFiles.map((file) => file.path)));
+  };
+
   const selectedScope =
     requestedScope.kind === "turn" && requestedScope.checkpointId
       ? "selected-turn"
       : requestedScope.kind;
   const totals = review && !loading ? lineTotals(review.files) : null;
-  const displayedFileResult =
-    fileResult?.state === "available" &&
-    (fileResult.reviewId !== review?.reviewId || fileResult.fileId !== selectedFile?.id)
-      ? null
-      : fileResult;
+  const reviewedCount = review ? review.files.filter((file) => file.reviewed).length : 0;
+  const stageActions = review ? reviewStageActions(review.scope) : [];
   const comparisonDetails =
     review && !loading
       ? [
@@ -444,7 +488,21 @@ export function DiffPanel({
             <span className="review-panel__removed">-{totals.removed}</span>
           </span>
         ) : null}
+        {review && !loading && review.files.length > 0 && !treeVisible ? (
+          <span className="review-panel__counter" data-testid="diff-panel-counter">
+            Reviewed {reviewedCount} of {review.files.length}
+          </span>
+        ) : null}
         <span className="review-panel__toolbar-spacer" />
+        {review && !loading && orderedFiles.length > 1 ? (
+          <button
+            className="button button--ghost review-panel__collapse-all"
+            type="button"
+            onClick={toggleAllCollapsed}
+          >
+            {allCollapsed ? "Expand all" : "Collapse all"}
+          </button>
+        ) : null}
         <button
           className="icon-button review-panel__tool"
           type="button"
@@ -562,7 +620,7 @@ export function DiffPanel({
                 </button>
               )}
             </div>
-          ) : result.files.length === 0 ? (
+          ) : orderedFiles.length === 0 ? (
             <div className="diff-panel__empty">
               <div>
                 {result.coverage.state === "partial"
@@ -587,79 +645,44 @@ export function DiffPanel({
                 </p>
               ) : null}
             </div>
-          ) : !selectedFile ? (
-            <div className="diff-panel__empty">
-              This file is not part of the selected comparison.
-            </div>
           ) : (
-            <>
-              <div className="review-panel__file-header">
-                <span
-                  className="review-panel__file-path"
-                  title={formatPathForDisplay(selectedFile.path)}
-                >
-                  <PathLabel path={selectedFile.path} />
-                </span>
-                {selectedFile.lines ? (
-                  <span className="review-panel__totals">
-                    <span className="review-panel__added">+{selectedFile.lines.added}</span>
-                    <span className="review-panel__removed">-{selectedFile.lines.removed}</span>
-                  </span>
-                ) : null}
-                <span className="review-panel__toolbar-spacer" />
-                {selectedFile.status !== "deleted" ? (
-                  <button
-                    className="icon-button review-panel__open-file"
-                    type="button"
-                    aria-label="Open in Files"
-                    title="Open in Files"
-                    onClick={() => openCurrentFile(result, selectedFile)}
-                  >
-                    <FileIcon />
-                  </button>
-                ) : null}
-              </div>
-              {selectedFile.previousPath ? (
-                <div className="review-panel__rename">
-                  Renamed from {formatPathForDisplay(selectedFile.previousPath)}
-                </div>
-              ) : null}
-              <div className="review-panel__patches">
-                {fileLoading ? (
-                  <div className="diff-panel__empty">Loading diff…</div>
-                ) : displayedFileResult?.state === "available" ? (
-                  <>
-                    <CoverageNotice coverage={displayedFileResult.coverage} />
-                    {displayedFileResult.summary ? (
-                      <p className="review-panel__summary">{displayedFileResult.summary}</p>
-                    ) : null}
-                    {displayedFileResult.patch ? (
-                      <section className="review-panel__patch-section" aria-label="Diff">
-                        <InlineDiff
-                          diff={displayedFileResult.patch}
-                          language={extensionToLanguage(selectedFile.path)}
-                          unmodifiedGaps
-                        />
-                      </section>
-                    ) : displayedFileResult.summary ? null : (
-                      <p className="diff-panel__empty">No text diff is available for this file.</p>
-                    )}
-                  </>
-                ) : displayedFileResult ? (
-                  <ReviewIssueBanner issue={displayedFileResult} onRefresh={refresh} />
-                ) : (
-                  <div className="diff-panel__empty">Loading diff…</div>
-                )}
-              </div>
-            </>
+            <div className="review-panel__patches review-panel__feed" ref={scrollContainerRef}>
+              {orderedFiles.map((file) => {
+                const entry = fileResults.get(`${result.reviewId}:${file.id}`);
+                const collapsed = collapsedPaths.has(file.path);
+                return (
+                  <ReviewFileCard
+                    key={file.id}
+                    file={file}
+                    entry={entry}
+                    collapsed={collapsed}
+                    busy={busyFiles.has(file.id)}
+                    stale={stale}
+                    stageActions={stageActions}
+                    includeTestIds={!treeVisible}
+                    scrollRoot={scrollContainerRef}
+                    onRegisterElement={(el) => {
+                      if (el) cardRefs.current.set(file.path, el);
+                      else cardRefs.current.delete(file.path);
+                    }}
+                    onVisible={() => loadFileDiff(result, file)}
+                    onToggleCollapse={() => toggleCollapse(file.path)}
+                    onToggleReviewed={() => markReviewed(result, file)}
+                    onStage={(action) => stageFile(result, file, action)}
+                    onOpen={() => openCurrentFile(result, file)}
+                    onRefresh={refresh}
+                  />
+                );
+              })}
+            </div>
           )}
         </div>
         {treeVisible && review && !loading && review.files.length > 0 ? (
           <ReviewFileTree
             checkoutId={review.checkoutId}
             files={review.files}
-            selectedPath={selectedFile?.path ?? null}
-            stageActions={reviewStageActions(review.scope)}
+            selectedPath={selection.selectedPath}
+            stageActions={stageActions}
             busyFiles={busyFiles}
             stale={stale}
             onSelect={(path) => onSelectionChange({ ...selection, selectedPath: path })}
@@ -672,21 +695,192 @@ export function DiffPanel({
   );
 }
 
-/** The first preferred path still in the comparison, else the first file in the tree. */
-function pickReviewFile(
-  review: AvailableReview,
-  preferredPaths: readonly (string | null | undefined)[],
-): ReviewFileEntry | undefined {
-  for (const path of preferredPaths) {
-    const file = path ? review.files.find((entry) => entry.path === path) : undefined;
-    if (file) return file;
-  }
-  const first = reviewTreeOrder(review.files)[0];
-  return review.files.find((file) => file.path === first);
+interface ReviewFileCardProps {
+  readonly file: ReviewFileEntry;
+  readonly entry: ReviewFileResult | "loading" | undefined;
+  readonly collapsed: boolean;
+  readonly busy: boolean;
+  readonly stale: boolean;
+  readonly stageActions: readonly ("stage" | "unstage")[];
+  readonly includeTestIds: boolean;
+  readonly scrollRoot: RefObject<HTMLDivElement | null>;
+  readonly onRegisterElement: (el: HTMLElement | null) => void;
+  readonly onVisible: () => void;
+  readonly onToggleCollapse: () => void;
+  readonly onToggleReviewed: () => void;
+  readonly onStage: (action: "stage" | "unstage") => void;
+  readonly onOpen: () => void;
+  readonly onRefresh: () => void;
 }
 
-function fileKey(reviewId: string, fileId: string, requestNonce: number | undefined): string {
-  return JSON.stringify([reviewId, fileId, requestNonce ?? null]);
+const STATUS_BADGE: Record<ReviewFileStatus, { readonly letter: string; readonly label: string }> =
+  {
+    added: { letter: "A", label: "Added" },
+    modified: { letter: "M", label: "Modified" },
+    deleted: { letter: "D", label: "Deleted" },
+    renamed: { letter: "R", label: "Renamed" },
+    copied: { letter: "C", label: "Copied" },
+    untracked: { letter: "A", label: "Added" },
+    conflicted: { letter: "U", label: "Conflicted" },
+    typechanged: { letter: "T", label: "Type changed" },
+  };
+
+function ReviewFileCard({
+  file,
+  entry,
+  collapsed,
+  busy,
+  stale,
+  stageActions,
+  includeTestIds,
+  scrollRoot,
+  onRegisterElement,
+  onVisible,
+  onToggleCollapse,
+  onToggleReviewed,
+  onStage,
+  onOpen,
+  onRefresh,
+}: ReviewFileCardProps) {
+  const localRef = useRef<HTMLElement | null>(null);
+  const onVisibleRef = useRef(onVisible);
+  onVisibleRef.current = onVisible;
+
+  useEffect(() => {
+    if (collapsed || entry !== undefined) return;
+    const node = localRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") {
+      onVisibleRef.current();
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((item) => item.isIntersecting)) {
+          observer.disconnect();
+          onVisibleRef.current();
+        }
+      },
+      { root: scrollRoot.current, rootMargin: "400px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [collapsed, entry, scrollRoot]);
+
+  const badge = STATUS_BADGE[file.status];
+  const displayPath = formatPathForDisplay(file.path);
+
+  return (
+    <article
+      className={`review-file-card${collapsed ? " review-file-card--collapsed" : ""}${file.reviewed ? " review-file-card--reviewed" : ""}`}
+      data-review-path={file.path}
+      ref={(el) => {
+        localRef.current = el;
+        onRegisterElement(el);
+      }}
+    >
+      <header className="review-panel__file-header review-file-card__header">
+        <button
+          type="button"
+          className="icon-button review-file-card__collapse"
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? `Expand ${displayPath}` : `Collapse ${displayPath}`}
+          onClick={onToggleCollapse}
+        >
+          {collapsed ? <ChevronRightIcon /> : <ChevronDownIcon />}
+        </button>
+        <span
+          className={`review-file-card__status review-file-card__status--${file.status}`}
+          title={badge.label}
+        >
+          {badge.letter}
+        </span>
+        <button
+          type="button"
+          className="review-file-card__path-button"
+          title={displayPath}
+          onClick={onToggleCollapse}
+        >
+          <span className="review-panel__file-path">
+            <PathLabel path={file.path} />
+          </span>
+        </button>
+        {file.lines ? (
+          <span className="review-panel__totals">
+            <span className="review-panel__added">+{file.lines.added}</span>
+            <span className="review-panel__removed">-{file.lines.removed}</span>
+          </span>
+        ) : null}
+        <span className="review-panel__toolbar-spacer" />
+        <div className="review-file-card__actions">
+          {stageActions.map((action) => (
+            <button
+              key={action}
+              type="button"
+              className="button button--ghost review-file-card__stage"
+              disabled={busy || stale || file.status === "conflicted"}
+              onClick={() => onStage(action)}
+            >
+              {action === "stage" ? "Stage" : "Unstage"}
+            </button>
+          ))}
+          <label className="review-file-card__reviewed" title="Mark as reviewed">
+            <input
+              type="checkbox"
+              className="diff-panel__reviewed-checkbox"
+              checked={file.reviewed}
+              disabled={busy || stale}
+              aria-label={`Mark ${file.path} reviewed`}
+              data-testid={includeTestIds ? `diff-panel-reviewed-${file.path}` : undefined}
+              onChange={onToggleReviewed}
+            />
+          </label>
+          {file.status !== "deleted" ? (
+            <button
+              className="icon-button review-panel__open-file"
+              type="button"
+              aria-label="Open in Files"
+              title="Open in Files"
+              onClick={onOpen}
+            >
+              <FileIcon />
+            </button>
+          ) : null}
+        </div>
+      </header>
+      {!collapsed ? (
+        <div className="review-file-card__body">
+          {file.previousPath ? (
+            <div className="review-panel__rename">
+              Renamed from {formatPathForDisplay(file.previousPath)}
+            </div>
+          ) : null}
+          {entry === "loading" || entry === undefined ? (
+            <div className="review-file-card__loading">Loading diff…</div>
+          ) : entry.state === "available" ? (
+            <>
+              <CoverageNotice coverage={entry.coverage} />
+              {entry.summary ? <p className="review-panel__summary">{entry.summary}</p> : null}
+              {entry.patch ? (
+                <section className="review-panel__patch-section" aria-label="Diff">
+                  <InlineDiff
+                    diff={entry.patch}
+                    language={extensionToLanguage(file.path)}
+                    unmodifiedGaps
+                  />
+                </section>
+              ) : entry.summary ? null : (
+                <p className="review-file-card__loading">
+                  No text diff is available for this file.
+                </p>
+              )}
+            </>
+          ) : (
+            <ReviewIssueBanner issue={entry} onRefresh={onRefresh} />
+          )}
+        </div>
+      ) : null}
+    </article>
+  );
 }
 
 type ScopeOptionId = "turn" | "selected-turn" | "uncommitted" | "unstaged" | "staged" | "branch";
@@ -788,15 +982,15 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-const TREE_VISIBLE_KEY = "pi-gui.review-tree-visible";
+const TREE_VISIBLE_KEY = "pi-gui.review-tree-visible.v2";
 
-/** Whether the changed-file tree shows beside the diff; a window preference like pane widths. */
+/** Single-column continuous scroll by default; optional jump-to-file tree toggles on demand. */
 function useReviewTreeVisible() {
   const [visible, setVisible] = useState(() => {
     try {
-      return localStorage.getItem(TREE_VISIBLE_KEY) !== "false";
+      return localStorage.getItem(TREE_VISIBLE_KEY) === "true";
     } catch {
-      return true;
+      return false;
     }
   });
   const update = useCallback((next: boolean) => {

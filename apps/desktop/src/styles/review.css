@@ -195,6 +195,147 @@
   overflow: auto;
 }
 
+.review-panel__feed {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px 12px 24px;
+}
+
+.review-panel__counter {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.review-panel__collapse-all {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  color: var(--muted-strong);
+}
+
+.review-file-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: clip;
+  content-visibility: auto;
+  contain-intrinsic-size: 0 180px;
+}
+
+.review-file-card--collapsed {
+  contain-intrinsic-size: 0 38px;
+}
+
+.review-file-card--reviewed {
+  border-color: color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.review-file-card__header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
+  padding: 4px 8px;
+  gap: 6px;
+}
+
+.review-file-card--collapsed .review-file-card__header {
+  border-bottom: 0;
+}
+
+.review-file-card__collapse {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  color: var(--muted-strong);
+}
+
+.review-file-card__collapse svg {
+  width: 14px;
+  height: 14px;
+}
+
+.review-file-card__status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: var(--font-semibold);
+  flex-shrink: 0;
+}
+
+.review-file-card__status--added,
+.review-file-card__status--untracked {
+  color: var(--diff-add-fg, #3fb950);
+  background: color-mix(in srgb, var(--diff-add-fg, #3fb950) 14%, transparent);
+}
+
+.review-file-card__status--modified {
+  color: var(--warning, #d29922);
+  background: color-mix(in srgb, var(--warning, #d29922) 14%, transparent);
+}
+
+.review-file-card__status--deleted {
+  color: var(--danger, #f85149);
+  background: color-mix(in srgb, var(--danger, #f85149) 14%, transparent);
+}
+
+.review-file-card__status--renamed,
+.review-file-card__status--copied {
+  color: var(--accent);
+  background: var(--accent-tint-bg);
+}
+
+.review-file-card__path-button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.review-file-card__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.review-file-card__stage {
+  min-height: 22px;
+  padding: 0 7px;
+  font-size: 11.5px;
+}
+
+.review-file-card__reviewed {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.review-file-card__body {
+  min-width: 0;
+}
+
+.review-file-card__loading {
+  margin: 0;
+  padding: 12px 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .review-panel__patch-section .diff-inline {
   margin: 0;
   padding: 6px 0 12px;
