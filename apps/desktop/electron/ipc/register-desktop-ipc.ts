@@ -1505,6 +1505,11 @@ function expectSuggestionAction(raw: unknown): SuggestionAction {
   if (input.action === "another" || input.action === "delegate-decision") {
     return { action: input.action, messageId };
   }
+  if (input.action === "dig-deeper") {
+    const question = expectNonEmptyString(input.question, "question").trim();
+    if (question.length > 600) throw new Error("Invalid decision question.");
+    return { action: "dig-deeper", messageId, question };
+  }
   if (input.action === "decide") {
     if (input.saveToDirection !== undefined && typeof input.saveToDirection !== "boolean") {
       throw new Error("Invalid direction save option.");

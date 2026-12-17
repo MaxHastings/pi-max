@@ -54,6 +54,7 @@ export type SuggestionAction =
       readonly saveToDirection?: boolean;
     }
   | { readonly action: "delegate-decision"; readonly messageId: string }
+  | { readonly action: "dig-deeper"; readonly messageId: string; readonly question: string }
   | { readonly action: "auto-start"; readonly maxSteps?: number }
   | { readonly action: "auto-stop" }
   | { readonly action: "auto-dismiss" };

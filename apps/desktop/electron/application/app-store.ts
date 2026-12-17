@@ -3,6 +3,7 @@ import {
   approvedTask,
   decisionReplyMessage,
   DELEGATE_DECISION_INSTRUCTION,
+  digDeeperDecisionMessage,
   taskInstruction,
   taskTitle,
   assembleSuggestionMessage,
@@ -1544,7 +1545,11 @@ export class DesktopAppStore {
           reference ? [reference] : [],
         );
         messageTag = SUGGESTION_MESSAGE_TAGS[intent];
-      } else if (request.action === "decide" || request.action === "delegate-decision") {
+      } else if (
+        request.action === "decide" ||
+        request.action === "delegate-decision" ||
+        request.action === "dig-deeper"
+      ) {
         const messages = await transcript();
         const decision = suggestedDecision(
           messages,
@@ -1571,6 +1576,8 @@ export class DesktopAppStore {
             });
           }
           prompt = decisionReplyMessage(request.selections);
+        } else if (request.action === "dig-deeper") {
+          prompt = digDeeperDecisionMessage(request.question);
         } else {
           prompt = DELEGATE_DECISION_INSTRUCTION;
         }
@@ -1612,7 +1619,8 @@ export class DesktopAppStore {
       if (
         request.action === "discover" ||
         request.action === "decide" ||
-        request.action === "delegate-decision"
+        request.action === "delegate-decision" ||
+        request.action === "dig-deeper"
       ) {
         send.recovery = { prompt, messageTag };
       }

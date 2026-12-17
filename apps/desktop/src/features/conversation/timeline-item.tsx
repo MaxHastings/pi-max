@@ -376,6 +376,7 @@ function TimelineMessage({
           forks={decision.forks}
           onSubmit={decision.submit}
           onDelegate={decision.delegate}
+          onDigDeeper={decision.digDeeper}
         />
       )}
       {forkable || item.text.trim() ? (

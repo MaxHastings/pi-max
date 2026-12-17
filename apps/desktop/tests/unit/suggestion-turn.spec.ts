@@ -6,6 +6,7 @@ import {
   decisionReplyBody,
   decisionReplyMessage,
   DELEGATE_DECISION_INSTRUCTION,
+  digDeeperDecisionMessage,
 } from "../../contracts/suggestion-prompts";
 import {
   discoveryReference,
@@ -274,6 +275,7 @@ test("decision replies continue discovery, carry choices into task reference, an
     "- How should the engine be used first: UCI protocol\n- Board representation: Bitboards",
   );
   expect(decisionReplyBody(DELEGATE_DECISION_INSTRUCTION)).toBe("Let Pi decide based on the repo.");
+  expect(decisionReplyBody(digDeeperDecisionMessage("Which UI family?"))).toBeUndefined();
 
   const ref = discoveryReference([root, decideMsg, resolved]);
   expect(ref).toContain("Original discovery request (context only)\n" + root.text);

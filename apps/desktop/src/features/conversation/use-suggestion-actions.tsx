@@ -213,6 +213,8 @@ export function useSuggestionActions(
             });
         },
         delegate: () => act({ action: "delegate-decision", messageId: decision.messageId }),
+        digDeeper: (question: string) =>
+          act({ action: "dig-deeper", messageId: decision.messageId, question }),
       };
     }
   }, [

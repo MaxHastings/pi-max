@@ -2716,3 +2716,68 @@ test("Pause Auto disarms cleanly mid-run", async () => {
     await server.close();
   }
 });
+
+test("Decision Card Dig deeper compares long-term trade-offs and re-presents the card", async () => {
+  const initialFork = [
+    "Decision: Which UI rendering family does the windowed crate use?",
+    "Evidence: The workspace has no UI crate yet.",
+    "- Immediate-mode rendering (Recommended) — Fast day-1 prototype; fights long transcripts later.",
+    "- Retained scene graph — Scales to Zed-grade IDE text/layout; more upfront architecture.",
+  ].join("\n");
+  const deepFork = [
+    "In 6–12 months, pure immediate-mode (egui-style) struggles with 10k-line virtualized transcripts and native text selection, while a retained scene graph (GPUI/Iced-style) holds up for a full coding IDE.",
+    "",
+    "Decision: Which UI rendering family does the windowed crate use?",
+    "Evidence: The workspace has no UI crate yet.",
+    "- Retained scene graph (Recommended) — Holds up for long transcripts and IDE polish; more upfront architecture.",
+    "- Immediate-mode rendering — Fastest prototype; hits text-selection and scroll limits at scale.",
+  ].join("\n");
+  const resolvedTask =
+    "Create crates/gui with a retained scene graph shell and verify with cargo test.";
+
+  const { server, launch } = await setup((request) => {
+    const input = requestText(request);
+    if (input.includes("Dig deeper into this decision")) {
+      return { text: deepFork };
+    }
+    if (input.includes("Retained scene graph")) {
+      return { text: `Building retained GUI.\n\nTask: ${resolvedTask}` };
+    }
+    return { text: initialFork };
+  });
+
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByLabel("Project direction", { exact: true }).fill("Rewrite Pi-Max in Rust.");
+    await page.getByRole("button", { name: "Build", exact: true }).click();
+
+    const card = () => page.getByRole("form", { name: "Decision needed" });
+    await expect(card()).toBeVisible();
+    await card().getByRole("button", { name: "Dig deeper" }).click();
+
+    await expect(page.locator(".timeline-item--assistant").last()).toContainText(
+      "In 6–12 months, pure immediate-mode",
+    );
+    await expect(card()).toBeVisible();
+    // Updated recommendation appears on the re-presented card; stays in same discovery context.
+    await expect(
+      card().locator(".decision-card__option").filter({ hasText: "Retained scene graph" }),
+    ).toContainText("Recommended");
+    expect(server.requests).toHaveLength(2);
+    expect(server.requests[1]!.messages.length).toBeGreaterThan(2);
+
+    await card()
+      .getByRole("radio", { name: /Retained scene graph/ })
+      .check();
+    await card().getByRole("button", { name: "Continue" }).click();
+
+    const proposal = page.getByRole("region", { name: "Suggested task" });
+    await expect(proposal).toBeVisible();
+    await expect(proposal.locator(".task-proposal__text")).toHaveText(resolvedTask);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});

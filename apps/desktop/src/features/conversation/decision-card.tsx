@@ -7,6 +7,7 @@ interface DecisionCardProps {
   readonly forks: readonly DecisionFork[];
   readonly onSubmit: (selections: readonly DecisionSelection[], saveToDirection: boolean) => void;
   readonly onDelegate: () => void;
+  readonly onDigDeeper: (question: string) => void;
 }
 
 function renderInlineCode(text: string): ReactNode {
@@ -23,7 +24,7 @@ function renderInlineCode(text: string): ReactNode {
   );
 }
 
-export function DecisionCard({ forks, onSubmit, onDelegate }: DecisionCardProps) {
+export function DecisionCard({ forks, onSubmit, onDelegate, onDigDeeper }: DecisionCardProps) {
   const idPrefix = useId();
   const [activeIndex, setActiveIndex] = useState(0);
   const [selected, setSelected] = useState<Record<number, string>>({});
@@ -220,6 +221,13 @@ export function DecisionCard({ forks, onSubmit, onDelegate }: DecisionCardProps)
             Next
           </button>
         )}
+        <button
+          type="button"
+          className="button button--ghost"
+          onClick={() => onDigDeeper(fork.question)}
+        >
+          Dig deeper
+        </button>
         <button type="button" className="button button--ghost" onClick={onDelegate}>
           Let Pi decide
         </button>
