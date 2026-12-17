@@ -181,6 +181,7 @@ const EVIDENCE_HEADER = /^\*{0,2}Evidence:\*{0,2}[ \t]+(.+)$/i;
 const OPTION_BULLET = /^(?:[-*•]|\d+[.)])[ \t]+(.+)$/;
 const RECOMMENDED_MARKER = /\s*(?:\(\s*recommended\s*\)|\[\s*recommended\s*\])/i;
 const RECOMMENDED_MARKER_GLOBAL = /\s*(?:\(\s*recommended\s*\)|\[\s*recommended\s*\])/gi;
+const RECOMMENDED_PREFIX = /^\*{0,2}recommended\*{0,2}\s*:\s*/i;
 
 function stripOuterBold(text: string): string {
   const trimmed = text.trim();
@@ -196,9 +197,13 @@ function parseDecisionOption(raw: string): DecisionOption | undefined {
   const recommended =
     RECOMMENDED_MARKER.test(rawLabel) ||
     (!separator && RECOMMENDED_MARKER.test(raw)) ||
-    RECOMMENDED_MARKER.test(rawTradeoff);
+    RECOMMENDED_MARKER.test(rawTradeoff) ||
+    RECOMMENDED_PREFIX.test(rawTradeoff);
   const cleanLabel = stripOuterBold(rawLabel.replace(RECOMMENDED_MARKER_GLOBAL, "").trim());
-  const cleanTradeoff = rawTradeoff.replace(RECOMMENDED_MARKER_GLOBAL, "").trim();
+  const cleanTradeoff = rawTradeoff
+    .replace(RECOMMENDED_PREFIX, "")
+    .replace(RECOMMENDED_MARKER_GLOBAL, "")
+    .trim();
   if (!cleanLabel || cleanLabel.length > 240 || cleanTradeoff.length > 500) return;
   return {
     label: cleanLabel,
