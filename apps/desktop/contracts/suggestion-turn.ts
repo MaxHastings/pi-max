@@ -199,7 +199,9 @@ function parseDecisionOption(raw: string): DecisionOption | undefined {
     (!separator && RECOMMENDED_MARKER.test(raw)) ||
     RECOMMENDED_MARKER.test(rawTradeoff) ||
     RECOMMENDED_PREFIX.test(rawTradeoff);
-  const cleanLabel = stripOuterBold(rawLabel.replace(RECOMMENDED_MARKER_GLOBAL, "").trim());
+  const cleanLabel = stripOuterBold(rawLabel.replace(RECOMMENDED_MARKER_GLOBAL, "").trim())
+    .replaceAll("**", "")
+    .trim();
   const cleanTradeoff = rawTradeoff
     .replace(RECOMMENDED_PREFIX, "")
     .replace(RECOMMENDED_MARKER_GLOBAL, "")

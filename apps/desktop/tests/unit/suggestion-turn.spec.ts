@@ -188,7 +188,7 @@ test("structured Decision blocks parse cleanly and reject malformed or mixed rep
     "Observed a collision between the direction and the existing Rust crate.",
     "",
     "Decision: Is the product a calculator or a web chess app? Evidence: Only Rust chess code exists.",
-    "- Web chess app — Recommended: Matches existing code.",
+    "- **Web chess app** (browser) — Recommended: Matches existing code.",
     "- Calculator web app — Starts fresh.",
     "",
     "Please answer above and I'll propose a single, complete implementation step.",
@@ -201,7 +201,11 @@ test("structured Decision blocks parse cleanly and reject malformed or mixed rep
         question: "Is the product a calculator or a web chess app?",
         evidence: "Only Rust chess code exists.",
         options: [
-          { label: "Web chess app", tradeoff: "Matches existing code.", recommended: true },
+          {
+            label: "Web chess app (browser)",
+            tradeoff: "Matches existing code.",
+            recommended: true,
+          },
           { label: "Calculator web app", tradeoff: "Starts fresh." },
         ],
       },
