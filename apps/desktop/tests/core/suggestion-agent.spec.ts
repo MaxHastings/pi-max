@@ -2249,8 +2249,13 @@ test("Decision Card resolves Build forks across restart, updates direction, and 
     await expect(page.locator(".timeline-item--assistant")).toContainText(
       "Checked the empty checkout against the chess engine direction.",
     );
-    await expect(card().getByText("Recommended")).toHaveCount(2);
-    await expect(card().getByRole("button", { name: "Continue" })).toBeDisabled();
+    // Step 1 of 2 is focused; Evidence is collapsed behind "Why this came up" until opened.
+    await expect(card().locator(".decision-card__step-count")).toHaveText("1 of 2");
+    await expect(card().getByText("Recommended")).toHaveCount(1);
+    await expect(card().getByRole("button", { name: "Next" })).toBeDisabled();
+    await expect(card().locator(".decision-card__evidence")).not.toBeVisible();
+    await card().getByText("Why this came up").click();
+    await expect(card().locator(".decision-card__evidence")).toBeVisible();
     await expect(page.getByRole("button", { name: "Try this" })).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("decision-card.png"), scale: "css" });
 
@@ -2259,18 +2264,20 @@ test("Decision Card resolves Build forks across restart, updates direction, and 
     app = await launch();
     page = await app.firstWindow();
     await expect(card()).toBeVisible();
-    await expect(card().getByRole("button", { name: "Continue" })).toBeDisabled();
+    await expect(card().getByRole("button", { name: "Next" })).toBeDisabled();
 
-    // Selecting only one fork keeps submission blocked until all forks are answered.
+    // Answer step 1 and advance to step 2.
     await card()
       .getByRole("radio", { name: /UCI protocol over stdin\/stdout/ })
       .check();
+    await expect(card().getByRole("button", { name: "Next" })).toBeEnabled();
+    await card().getByRole("button", { name: "Next" }).click();
+    await expect(card().locator(".decision-card__step-count")).toHaveText("2 of 2");
     await expect(card().getByRole("button", { name: "Continue" })).toBeDisabled();
 
-    // Custom "Other…" answer unlocks Continue and can optionally save choices to direction.
-    const secondFork = card().locator("fieldset").nth(1);
-    await secondFork.getByRole("radio", { name: "Other…" }).check();
-    const customInput = secondFork.getByRole("textbox", {
+    // Quiet "+ Custom answer" unlocks Continue and can optionally save choices to direction.
+    await card().getByRole("button", { name: "+ Custom answer" }).click();
+    const customInput = card().getByRole("textbox", {
       name: "Custom answer for Which board representation should we commit to?",
     });
     await expect(customInput).toBeFocused();

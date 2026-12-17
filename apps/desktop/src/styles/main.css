@@ -1364,12 +1364,69 @@
 }
 
 .decision-card {
-  gap: 14px;
+  gap: 12px;
 }
 
-.decision-card__forks {
-  display: grid;
-  gap: 14px;
+.decision-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.decision-card__stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.decision-card__step-count {
+  font-size: 12px;
+  color: var(--muted-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.decision-card__step-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.decision-card__step-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted-strong);
+  font-size: 11.5px;
+  font-weight: var(--font-medium);
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
+}
+
+.decision-card__step-pill:hover {
+  background: var(--overlay-hover);
+  color: var(--text-strong);
+}
+
+.decision-card__step-pill--answered {
+  border-color: var(--accent-tint-border);
+  color: var(--accent);
+}
+
+.decision-card__step-pill--active {
+  border-color: var(--accent);
+  background: var(--accent-tint-bg);
+  color: var(--accent);
+  font-weight: var(--font-semibold);
 }
 
 .decision-card__fork {
@@ -1389,11 +1446,56 @@
   line-height: var(--leading-snug);
 }
 
+.decision-card__code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--overlay-subtle);
+  border: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  font-weight: var(--font-regular, 400);
+}
+
+.decision-card__evidence-details {
+  display: grid;
+  gap: 6px;
+}
+
+.decision-card__evidence-toggle {
+  width: fit-content;
+  font-size: 12.5px;
+  color: var(--muted-strong);
+  cursor: pointer;
+  user-select: none;
+}
+
+.decision-card__evidence-toggle:hover {
+  color: var(--text-strong);
+}
+
 .decision-card__evidence {
   margin: 0;
-  font-size: 13px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--overlay-subtle);
+  font-size: 12.5px;
   color: var(--muted-strong);
   line-height: var(--leading-snug);
+}
+
+.decision-card__other-trigger {
+  justify-self: start;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted-strong);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.decision-card__other-trigger:hover {
+  color: var(--text-strong);
 }
 
 .decision-card__options {
