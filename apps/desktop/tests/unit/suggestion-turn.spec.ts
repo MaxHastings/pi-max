@@ -189,7 +189,7 @@ test("structured Decision blocks parse cleanly and reject malformed or mixed rep
     "",
     "Decision: Is the product a calculator or a web chess app? Evidence: Only Rust chess code exists.",
     "- **Web chess app** (browser) — Recommended: Matches existing code.",
-    "- Calculator web app — Starts fresh.",
+    "- Calculator web app: starts fresh in a clean directory (fastest to a first observable prototype without legacy code, though it abandons the existing Rust engine and requires building the entire calculation pipeline from scratch without reusing existing tests or modules).",
     "",
     "Please answer above and I'll propose a single, complete implementation step.",
   ].join("\n");
@@ -206,7 +206,10 @@ test("structured Decision blocks parse cleanly and reject malformed or mixed rep
             tradeoff: "Matches existing code.",
             recommended: true,
           },
-          { label: "Calculator web app", tradeoff: "Starts fresh." },
+          {
+            label:
+              "Calculator web app: starts fresh in a clean directory (fastest to a first observable prototype without legacy code, though it abandons the existing Rust engine and requires building the entire calculation pipeline from scratch without reusing existing tests or modules).",
+          },
         ],
       },
     ],

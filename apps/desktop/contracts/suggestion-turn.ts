@@ -206,7 +206,7 @@ function parseDecisionOption(raw: string): DecisionOption | undefined {
     .replace(RECOMMENDED_PREFIX, "")
     .replace(RECOMMENDED_MARKER_GLOBAL, "")
     .trim();
-  if (!cleanLabel || cleanLabel.length > 240 || cleanTradeoff.length > 500) return;
+  if (!cleanLabel || cleanLabel.length > 500 || cleanTradeoff.length > 800) return;
   return {
     label: cleanLabel,
     ...(cleanTradeoff ? { tradeoff: cleanTradeoff } : {}),
