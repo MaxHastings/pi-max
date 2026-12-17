@@ -1,5 +1,6 @@
 import { constants } from "node:fs";
 import { access, lstat, realpath, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 
@@ -14,6 +15,54 @@ export function isPathAlias(path: string): boolean {
 export function insideWorkspace(root: string, target: string): boolean {
   const path = relative(root, target);
   return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+}
+
+const REFERENCE_PATH_PATTERN =
+  /(?:^|[\s"'`([{:;,=])((?:~\/|\/|(?:Users|home)\/|[A-Za-z]:[\\/])[^\s"'`<>()[\]{}|;]+)/g;
+
+function extractCandidateReferencePaths(text: string): string[] {
+  const home = homedir();
+  const candidates: string[] = [];
+  for (const match of text.matchAll(REFERENCE_PATH_PATTERN)) {
+    const raw = (match[1] ?? "").replace(/[.,;:!?)\]}'"]+$/, "");
+    if (!raw || raw.startsWith("//") || raw.includes("://")) continue;
+    if (raw.startsWith("~/")) {
+      candidates.push(join(home, raw.slice(2)));
+    } else if (/^(?:Users|home)\//.test(raw)) {
+      candidates.push(`/${raw}`);
+    } else {
+      candidates.push(raw);
+    }
+  }
+  return candidates;
+}
+
+/**
+ * Resolve explicit local directory/file paths referenced in a discovery prompt
+ * (e.g. a sibling repo path in Project Direction) for read-only inspection.
+ * Never grants filesystem roots, `/Users`, or the user's home directory itself.
+ */
+export async function resolvePromptReferenceRoots(
+  texts: readonly string[],
+): Promise<readonly string[]> {
+  const homeReal = await realpath(homedir()).catch(() => homedir());
+  const homeParent = dirname(homeReal);
+  const roots = new Set<string>();
+  const seen = new Set<string>();
+
+  for (const text of texts) {
+    for (const candidate of extractCandidateReferencePaths(text)) {
+      if (seen.has(candidate)) continue;
+      seen.add(candidate);
+      const resolved = await realpath(candidate).catch(() => undefined);
+      if (!resolved) continue;
+      if (dirname(resolved) === resolved || resolved === homeReal || resolved === homeParent) {
+        continue;
+      }
+      roots.add(resolved);
+    }
+  }
+  return [...roots];
 }
 
 // Treat dangling links as existing entries so a failed realpath blocks the write.

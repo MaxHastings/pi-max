@@ -1,5 +1,6 @@
 import { access, realpath, stat, unlink } from "node:fs/promises";
-import { resolve } from "node:path";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import {
   createGrepToolDefinition,
   createReadToolDefinition,
@@ -56,7 +57,12 @@ import type { RuntimeCommandRecord } from "@pi-gui/session-driver/runtime-types"
 import { isMissingFileError, JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { SessionFileCatalogStorage } from "@pi-gui/catalogs";
 import { sessionKey } from "@pi-gui/session-driver";
-import { insideWorkspace, isPathAlias, withTaskWrites } from "./task-writes.js";
+import {
+  insideWorkspace,
+  isPathAlias,
+  resolvePromptReferenceRoots,
+  withTaskWrites,
+} from "./task-writes.js";
 import { installSessionToolConformance } from "./write-conformance.js";
 import { buildSessionSchemaInfo, readSessionFileSchemaVersion } from "./session-schema.js";
 import {
@@ -1411,6 +1417,7 @@ export class SessionSupervisor {
               session,
               input.toolMode === "read-only" ? record.workspace.path : undefined,
               prompt,
+              input.text,
             );
           } else {
             await prompt();
@@ -1492,6 +1499,7 @@ export class SessionSupervisor {
     session: AgentSession,
     workspacePath: string | undefined,
     prompt: (normalTools: string[]) => Promise<void>,
+    promptText = "",
   ): Promise<void> {
     const previousTools = session.getActiveToolNames();
     const beforeToolCall = session.agent.beforeToolCall;
@@ -1519,6 +1527,22 @@ export class SessionSupervisor {
       (name) => canonicalToolNames.get(name) ?? name,
     );
     const root = workspacePath === undefined ? undefined : await realpath(workspacePath);
+    const referenceTexts: string[] = [];
+    if (promptText) referenceTexts.push(promptText);
+    for (const message of session.agent.state.messages) {
+      if (message.role !== "user") continue;
+      if (typeof message.content === "string") {
+        referenceTexts.push(message.content);
+      } else if (Array.isArray(message.content)) {
+        for (const block of message.content) {
+          if (block.type === "text" && typeof block.text === "string") {
+            referenceTexts.push(block.text);
+          }
+        }
+      }
+    }
+    const extraRoots = root === undefined ? [] : await resolvePromptReferenceRoots(referenceTexts);
+    const allowedRoots = root === undefined ? [] : [root, ...extraRoots];
     try {
       session.setActiveToolsByName(root === undefined ? [] : discoveryTools);
       if (root !== undefined && canonicalToolNames.size > 0) {
@@ -1548,11 +1572,12 @@ export class SessionSupervisor {
           args && typeof args === "object" && "path" in args && typeof args.path === "string"
             ? args.path || "."
             : ".";
-        if (isPathAlias(path)) {
+        if (isPathAlias(path) && !path.startsWith("~/")) {
           return { block: true, reason: "Use a path inside the current checkout." };
         }
-        const target = await realpath(resolve(workspacePath, path)).catch(() => undefined);
-        if (!target || !insideWorkspace(root, target)) {
+        const expandedPath = path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
+        const target = await realpath(resolve(workspacePath, expandedPath)).catch(() => undefined);
+        if (!target || !allowedRoots.some((allowed) => insideWorkspace(allowed, target))) {
           return {
             block: true,
             reason:
