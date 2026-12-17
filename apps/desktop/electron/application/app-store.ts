@@ -1200,6 +1200,37 @@ export class DesktopAppStore {
           reference ? [reference] : [],
         );
         messageTag = SUGGESTION_MESSAGE_TAGS[intent];
+      } else if (request.action === "decide" || request.action === "delegate-decision") {
+        const messages = await transcript();
+        const decision = suggestedDecision(
+          messages,
+          this.sessionState.lastRunOutcomeBySession.get(key),
+        );
+        if (
+          !decision ||
+          (decision.messageId !== request.messageId &&
+            decision.sourceMessageId !== request.messageId)
+        ) {
+          throw new Error("This decision is no longer active.");
+        }
+        if (request.action === "decide") {
+          if (request.saveToDirection) {
+            const goal = await this.getSuggestionProjectGoal(
+              target.workspaceId,
+              target.workspaceId,
+            );
+            const updated = appendDirectionDecisions(goal, request.selections);
+            await this.saveSuggestionProjectGoal(target.workspaceId, {
+              workspaceId: target.workspaceId,
+              ...updated,
+              revision: goal.revision,
+            });
+          }
+          prompt = decisionReplyMessage(request.selections);
+        } else {
+          prompt = DELEGATE_DECISION_INSTRUCTION;
+        }
+        messageTag = SUGGESTION_MESSAGE_TAGS.decide;
       } else {
         const messages = await transcript();
         const turn = latestSuggestionTurn(
@@ -1214,30 +1245,7 @@ export class DesktopAppStore {
         ) {
           throw new Error("The conversation has moved on. Ask for a fresh suggestion.");
         }
-        if (request.action === "decide" || request.action === "delegate-decision") {
-          const decision = suggestedDecision(turn);
-          if (!decision) {
-            throw new Error("This decision is no longer active.");
-          }
-          if (request.action === "decide") {
-            if (request.saveToDirection) {
-              const goal = await this.getSuggestionProjectGoal(
-                target.workspaceId,
-                target.workspaceId,
-              );
-              const updated = appendDirectionDecisions(goal, request.selections);
-              await this.saveSuggestionProjectGoal(target.workspaceId, {
-                workspaceId: target.workspaceId,
-                ...updated,
-                revision: goal.revision,
-              });
-            }
-            prompt = decisionReplyMessage(request.selections);
-          } else {
-            prompt = DELEGATE_DECISION_INSTRUCTION;
-          }
-          messageTag = SUGGESTION_MESSAGE_TAGS.decide;
-        } else if (turn.retry) {
+        if (turn.retry) {
           prompt = retrySuggestionPrompt(turn);
           messageTag = turn.tag;
         } else {

@@ -162,7 +162,7 @@ export function useSuggestionActions(
         another: () => act({ action: "another", messageId: task.messageId }),
       };
     }
-    const decision = suggestedDecision(suggestion);
+    const decision = unavailable ? undefined : suggestedDecision(transcript, outcome);
     if (decision) {
       return {
         kind: "decision" as const,
@@ -191,7 +191,19 @@ export function useSuggestionActions(
         delegate: () => act({ action: "delegate-decision", messageId: decision.messageId }),
       };
     }
-  }, [suggestion, onSuggest, waiting, act, send, key, reference, begin]);
+  }, [
+    suggestion,
+    onSuggest,
+    waiting,
+    unavailable,
+    transcript,
+    outcome,
+    act,
+    send,
+    key,
+    reference,
+    begin,
+  ]);
   return {
     act,
     review: (initialText: string) => begin(reference, initialText),

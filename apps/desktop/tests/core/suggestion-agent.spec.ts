@@ -2450,3 +2450,70 @@ test("Decision Card handles Stop + Retry, Direction editor persistence, and Edit
     await server.close();
   }
 });
+
+test("Decision Card re-renders after brainstorming in normal chat and resolves into a task", async () => {
+  const forkReply = [
+    "Found pure-bitboard Board in src/bitboard.rs.",
+    "",
+    "Decision: How should game state be represented?",
+    "Evidence: Board currently holds only piece placement.",
+    "- Separate GameState wrapper (Recommended) — Clean separation and fast Copy for search.",
+    "- Extend Board directly — Fewer types, tighter coupling between placement and rules.",
+  ].join("\n");
+  const tailoredTask = "Add GameState in src/state.rs wrapping Board and verify with cargo test.";
+
+  const { server, launch } = await setup((request) => {
+    const input = requestText(request);
+    if (input.includes("biased on the design notes")) {
+      return {
+        text: "On long-term merit, keeping Board as placement and wrapping state in a Copy GameState scales cleanly into alpha-beta search.",
+      };
+    }
+    if (input.includes("ask me the questions again")) {
+      return { text: forkReply };
+    }
+    if (input.includes("Separate GameState wrapper")) {
+      return { text: `Building GameState wrapper.\n\nTask: ${tailoredTask}` };
+    }
+    return { text: forkReply };
+  });
+
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page
+      .getByLabel("Project direction", { exact: true })
+      .fill("Build a chess engine in Rust.");
+    await page.getByRole("button", { name: "Build", exact: true }).click();
+
+    const card = () => page.getByRole("form", { name: "Decision needed" });
+    await expect(card()).toBeVisible();
+
+    // Brainstorm freely in the normal composer; the old card steps aside during chat.
+    const composer = page.getByTestId("composer");
+    await composer.fill("Are you biased on the design notes or is GameState better long-term?");
+    await composer.press("Enter");
+    await expect(page.locator(".timeline-item--assistant").last()).toContainText(
+      "On long-term merit",
+    );
+    await expect(card()).toHaveCount(0);
+
+    // Asking the agent to re-present the decisions brings the live Decision Card right back.
+    await composer.fill("Can you ask me the questions again so I can answer now?");
+    await composer.press("Enter");
+    await expect(card()).toBeVisible();
+
+    await card()
+      .getByRole("radio", { name: /Separate GameState wrapper/ })
+      .check();
+    await card().getByRole("button", { name: "Propose task" }).click();
+
+    const proposal = page.getByRole("region", { name: "Suggested task" });
+    await expect(proposal).toBeVisible();
+    await expect(proposal.locator(".task-proposal__text")).toHaveText(tailoredTask);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});

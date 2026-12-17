@@ -26,6 +26,7 @@ export interface DecisionFork {
 
 export interface SuggestedDecision {
   readonly messageId: string;
+  readonly sourceMessageId?: string;
   readonly audit: string;
   readonly forks: readonly DecisionFork[];
 }
@@ -206,12 +207,32 @@ function parseDecisionOption(raw: string): DecisionOption | undefined {
   };
 }
 
-/** Only structured Decision blocks from settled discovery render a Decision Card. */
+/** Find the latest settled assistant reply in the current context (Build, Maintain, or chat). */
+function latestDecisionReply(
+  transcript: readonly SuggestionTranscriptItem[],
+  outcome?: SessionSnapshot["lastRunOutcome"],
+): SessionTranscriptMessage | undefined {
+  if (outcome !== undefined && outcome !== "completed") return;
+  for (let index = transcript.length - 1; index >= 0; index--) {
+    const item = transcript[index];
+    if (separatesSuggestionContext(item)) return;
+    if (!item || item.kind !== "message") continue;
+    if (item.role === "user") return;
+    if (item.role === "assistant" && item.text.trim()) {
+      return isCompleteReply(item) ? item : undefined;
+    }
+  }
+}
+
+/** Structured Decision blocks from the latest settled reply render a Decision Card,
+ * whether triggered by Build, Maintain, or re-presented after chat brainstorming. */
 export function suggestedDecision(
-  turn: ReturnType<typeof latestSuggestionTurn>,
+  transcript: readonly SuggestionTranscriptItem[],
+  outcome?: SessionSnapshot["lastRunOutcome"],
 ): SuggestedDecision | undefined {
-  if (!turn?.reply || turn.retry || turn.preparedTask) return;
-  const text = turn.reply.text.trimEnd();
+  const reply = latestDecisionReply(transcript, outcome);
+  if (!reply) return;
+  const text = reply.text.trimEnd();
   if (text.length > MAX_TASK_DRAFT_LENGTH || /<tool_call\b|<function=/i.test(text)) return;
   const lines = text.split(/\r?\n/);
   const firstDecisionIndex = lines.findIndex((line) => DECISION_HEADER.test(line.trim()));
@@ -299,7 +320,8 @@ export function suggestedDecision(
   }
   if (!flush() || forks.length === 0 || forks.length > 3) return;
   return {
-    messageId: turn.reply.id,
+    messageId: reply.id,
+    ...(reply.sourceMessageId ? { sourceMessageId: reply.sourceMessageId } : {}),
     audit: auditLines.join("\n").trim(),
     forks,
   };

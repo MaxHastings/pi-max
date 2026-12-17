@@ -121,6 +121,8 @@ test("structured Decision blocks parse cleanly and reject malformed or mixed rep
   };
   const turn = (text: string) =>
     latestSuggestionTurn([prompt, message("assistant", text)], "completed");
+  const decision = (text: string) =>
+    suggestedDecision([prompt, message("assistant", text)], "completed");
 
   const multi = [
     "Checked the empty Rust workspace against the chess engine direction.",
@@ -135,7 +137,7 @@ test("structured Decision blocks parse cleanly and reject malformed or mixed rep
     "2. 8x8 mailbox — Simpler initial implementation.",
   ].join("\n");
 
-  expect(suggestedDecision(turn(multi))).toEqual({
+  expect(decision(multi)).toEqual({
     messageId: "assistant",
     audit: "Checked the empty Rust workspace against the chess engine direction.",
     forks: [
@@ -179,7 +181,7 @@ test("structured Decision blocks parse cleanly and reject malformed or mixed rep
     "",
     "Task: Do option A.",
   ].join("\n");
-  expect(suggestedDecision(turn(mixed))).toBeUndefined();
+  expect(decision(mixed)).toBeUndefined();
   expect(suggestedTask(turn(mixed))).toBeUndefined();
 
   const withSignoff = [
@@ -191,7 +193,7 @@ test("structured Decision blocks parse cleanly and reject malformed or mixed rep
     "",
     "Please answer above and I'll propose a single, complete implementation step.",
   ].join("\n");
-  expect(suggestedDecision(turn(withSignoff))).toEqual({
+  expect(decision(withSignoff)).toEqual({
     messageId: "assistant",
     audit: "Observed a collision between the direction and the existing Rust crate.",
     forks: [
@@ -214,15 +216,27 @@ test("structured Decision blocks parse cleanly and reject malformed or mixed rep
     "Decision: Code fence?\n- A — ```ts```.\n- B — Clean.",
     "Decision: 1?\n- A\n- B\nDecision: 2?\n- A\n- B\nDecision: 3?\n- A\n- B\nDecision: 4?\n- A\n- B",
   ]) {
-    expect(suggestedDecision(turn(invalid))).toBeUndefined();
+    expect(decision(invalid)).toBeUndefined();
   }
 
+  // Re-presented Decision blocks after ordinary chat brainstorming still render a Decision Card.
   expect(
-    suggestedDecision(latestSuggestionTurn([message("user", "chat"), message("assistant", multi)])),
+    suggestedDecision(
+      [message("user", "ask me the questions again"), message("assistant", multi)],
+      "completed",
+    )?.forks,
+  ).toHaveLength(2);
+  // Sending a new message, stopping, or starting fresh context clears the active Decision Card.
+  expect(
+    suggestedDecision([prompt, message("assistant", multi), message("user", "wait")], "completed"),
   ).toBeUndefined();
   expect(
-    suggestedDecision(latestSuggestionTurn([prompt, message("assistant", multi)], "stopped")),
+    suggestedDecision(
+      [prompt, message("assistant", multi), { kind: "contextBoundary" }],
+      "completed",
+    ),
   ).toBeUndefined();
+  expect(suggestedDecision([prompt, message("assistant", multi)], "stopped")).toBeUndefined();
 });
 
 test("decision replies continue discovery, carry choices into task reference, and enrich direction", () => {
