@@ -2517,3 +2517,195 @@ test("Decision Card re-renders after brainstorming in normal chat and resolves i
     await server.close();
   }
 });
+
+test("Auto runs fast-track build cycles and self-disarms on a Decision Card", async () => {
+  let discoveryCount = 0;
+  let taskCount = 0;
+  const forkReply = [
+    "Observed: two core modules are built, and the public interface is now unset.",
+    "",
+    "Decision: Which interface should the engine expose?",
+    "Evidence: src/ only contains internal modules with no CLI or server entry point.",
+    "- UCI protocol binary (Recommended) — Standard chess engine interface.",
+    "- Library crate only — Keeps scope internal.",
+  ].join("\n");
+  const tailoredTask = "Add a UCI protocol loop in src/main.rs and verify with cargo test.";
+
+  const { server, launch } = await setup((request) => {
+    const input = requestText(request);
+    if (input.includes("Approved task")) {
+      taskCount += 1;
+      return { text: `Completed task ${taskCount}.` };
+    }
+    if (input.includes("UCI protocol binary")) {
+      return { text: `Building UCI.\n\nTask: ${tailoredTask}` };
+    }
+    discoveryCount += 1;
+    if (discoveryCount === 1) {
+      return { text: "Board module is missing.\n\nTask: Add src/board.rs and verify." };
+    }
+    if (discoveryCount === 2) {
+      return { text: "Move generation is missing.\n\nTask: Add src/moves.rs and verify." };
+    }
+    return { text: forkReply };
+  });
+
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await createNamedThread(page, "Auto Decision Fork");
+    const actions = page.getByRole("group", { name: "Suggestion actions" });
+    await actions.getByRole("button", { name: "Auto", exact: true }).click();
+
+    // Auto executes 2 fast-track tasks, then pauses on the 3rd discovery's Decision Card.
+    const card = page.getByRole("form", { name: "Decision needed" });
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(".composer__auto-status")).toContainText(
+      "Auto paused for your decision.",
+    );
+    expect(taskCount).toBe(2);
+    expect(discoveryCount).toBe(3);
+
+    // Dismissing the status notice and answering the Decision Card works normally afterward.
+    await page.getByRole("button", { name: "Dismiss Auto status" }).click();
+    await card.getByRole("radio", { name: /UCI protocol binary/ }).check();
+    await card.getByRole("button", { name: "Continue" }).click();
+
+    const proposal = page.getByRole("region", { name: "Suggested task" });
+    await expect(proposal).toBeVisible();
+    await expect(proposal.locator(".task-proposal__text")).toHaveText(tailoredTask);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("Auto pauses immediately when a task fails its final bash verification check", async () => {
+  let discoveryCount = 0;
+  let taskTurnStep = 0;
+
+  const { server, launch } = await setup((request) => {
+    const input = requestText(request);
+    if (request.messages.some((m) => m.role === "tool")) {
+      return { text: "Tried running tests but the check failed." };
+    }
+    if (input.includes("Approved task")) {
+      taskTurnStep += 1;
+      return { tool: "bash", args: { command: "exit 1" } };
+    }
+    discoveryCount += 1;
+    return {
+      text: `Step ${discoveryCount} is ready.\n\nTask: Run the verification check for step ${discoveryCount}.`,
+    };
+  });
+
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await createNamedThread(page, "Auto Verification Failure");
+    const actions = page.getByRole("group", { name: "Suggestion actions" });
+    await actions.getByRole("button", { name: "Auto", exact: true }).click();
+
+    const alert = page.locator(".composer__auto-status--error");
+    await expect(alert).toBeVisible({ timeout: 20_000 });
+    await expect(alert).toContainText("final verification command failed");
+    // Must not proceed to a second discovery cycle after failing verification.
+    expect(discoveryCount).toBe(1);
+    expect(taskTurnStep).toBe(1);
+    await expect(actions.getByRole("button", { name: "Auto", exact: true })).toBeEnabled();
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("Auto runs a periodic Maintain pass after 3 builds and stops at the 5-step budget", async () => {
+  const intents: string[] = [];
+  let taskCount = 0;
+
+  const { server, launch } = await setup((request) => {
+    const input = requestText(request);
+    if (input.includes("Approved task")) {
+      taskCount += 1;
+      return { text: `Completed step ${taskCount}.` };
+    }
+    if (input.includes(DEFAULT_SUGGESTION_PROMPTS.maintain)) {
+      intents.push("maintain");
+      return {
+        text: "Everything looks clean and well-tested; nothing needs maintenance right now.",
+      };
+    }
+    intents.push("build");
+    return {
+      text: `Next capability ${intents.length}.\n\nTask: Implement capability ${intents.length}.`,
+    };
+  });
+
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await createNamedThread(page, "Auto Periodic Maintain");
+    const actions = page.getByRole("group", { name: "Suggestion actions" });
+    await actions.getByRole("button", { name: "Auto", exact: true }).click();
+
+    await expect(page.locator(".composer__auto-status")).toContainText(
+      "Auto completed 5 of 5 steps.",
+      {
+        timeout: 30_000,
+      },
+    );
+    expect(taskCount).toBe(5);
+    expect(intents).toEqual(["build", "build", "build", "maintain", "build", "build"]);
+    await expect(actions.getByRole("button", { name: "Auto", exact: true })).toBeEnabled();
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("Pause Auto disarms cleanly mid-run", async () => {
+  let taskCount = 0;
+  let releaseSecondTask: (() => void) | undefined;
+  const secondTaskBlocked = new Promise<void>((resolve) => {
+    releaseSecondTask = resolve;
+  });
+
+  const { server, launch } = await setup(async (request) => {
+    const input = requestText(request);
+    if (input.includes("Approved task")) {
+      taskCount += 1;
+      if (taskCount === 2) {
+        await secondTaskBlocked;
+      }
+      return { text: `Completed task ${taskCount}.` };
+    }
+    return { text: `Step ${taskCount + 1} ready.\n\nTask: Do step ${taskCount + 1}.` };
+  });
+
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await createNamedThread(page, "Auto Pause Mid-Run");
+    const actions = page.getByRole("group", { name: "Suggestion actions" });
+    await actions.getByRole("button", { name: "Auto", exact: true }).click();
+
+    const pause = page.getByRole("button", { name: "Pause Auto" });
+    await expect(pause).toBeVisible();
+    await expect(page.locator(".composer__auto-status")).toContainText("Step 2/5 · Running task…", {
+      timeout: 15_000,
+    });
+
+    await pause.click();
+    releaseSecondTask?.();
+
+    await expect(page.locator(".composer__auto-status")).toContainText("Auto paused.", {
+      timeout: 15_000,
+    });
+    await expect(actions.getByRole("button", { name: "Auto", exact: true })).toBeEnabled();
+    expect(taskCount).toBe(2);
+  } finally {
+    releaseSecondTask?.();
+    await app.close();
+    await server.close();
+  }
+});

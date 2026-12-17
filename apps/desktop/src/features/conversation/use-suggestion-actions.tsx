@@ -4,6 +4,7 @@ import type {
   PrepareTaskDraftInput,
   ProjectSuggestionSource,
 } from "../../../contracts/code-suggestion";
+import type { AutoRunState } from "../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import {
   discoveryReference,
@@ -33,8 +34,10 @@ export function useSuggestionActions(
   session: Pick<SessionSnapshot, "status" | "lastRunOutcome" | "archivedAt"> | null | undefined,
   keepPriorContext: boolean,
   unavailable: boolean,
+  autoRun?: AutoRunState,
 ) {
   const running = session?.status === "running";
+  const autoRunning = autoRun?.status === "running";
   const outcome = session?.lastRunOutcome;
   const suggestion = useMemo(
     () => (unavailable ? undefined : latestSuggestionTurn(transcript, outcome)),
@@ -148,8 +151,29 @@ export function useSuggestionActions(
       begin(undefined, initialText, initialText, approvedFiles),
     [begin],
   );
-  const canRetry = active && !session?.archivedAt && !running && !waiting && !draft;
-  const onSuggest = active && !session?.archivedAt && !running && !draft ? open : undefined;
+  const canRetry = active && !session?.archivedAt && !running && !autoRunning && !waiting && !draft;
+  const onSuggest =
+    active && !session?.archivedAt && !running && !autoRunning && !draft ? open : undefined;
+  const startAuto = useCallback(() => {
+    if (!onSuggest || waiting) return;
+    act({ action: "auto-start" });
+  }, [act, onSuggest, waiting]);
+  const stopAuto = useCallback(() => {
+    if (!target || !api || !key) return;
+    api.sendSuggestion(target, { action: "auto-stop" }).catch((error: unknown) => {
+      setFailure({
+        key,
+        detail:
+          error instanceof Error
+            ? error.message.replace(/^Error invoking remote method .*?: Error: /, "")
+            : "Couldn’t pause Auto.",
+      });
+    });
+  }, [api, key, target]);
+  const dismissAuto = useCallback(() => {
+    if (!target || !api) return;
+    void api.sendSuggestion(target, { action: "auto-dismiss" }).catch(() => undefined);
+  }, [api, target]);
   const proposal = useMemo(() => {
     if (!onSuggest || waiting) return;
     const task = suggestedTask(suggestion);
@@ -210,6 +234,10 @@ export function useSuggestionActions(
     retryTask: canRetry ? retryTask : undefined,
     open,
     onSuggest,
+    autoRun,
+    startAuto: onSuggest && !waiting ? startAuto : undefined,
+    stopAuto,
+    dismissAuto,
     proposal,
     suggestion: proposal ? undefined : suggestion,
     pending: waiting,

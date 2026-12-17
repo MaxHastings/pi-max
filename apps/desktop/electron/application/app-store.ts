@@ -30,12 +30,17 @@ import {
   buildMessageSuggestionContext,
 } from "../platform/files/code-suggestion-context";
 import {
+  AUTO_MAINTAIN_INTERVAL,
+  DEFAULT_AUTO_MAX_STEPS,
+  discoveryReference,
   latestSuggestionTurn,
   isUntitledDiscovery,
   printedToolCall,
   retrySuggestionPrompt,
   suggestedDecision,
+  suggestedTask,
   SUGGESTION_MESSAGE_TAGS,
+  verifyAutoTaskTurn,
   type SuggestionAction,
 } from "../../contracts/suggestion-turn";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
@@ -81,6 +86,9 @@ import type {
 } from "@pi-gui/session-driver/runtime-types";
 import {
   type AppView,
+  type AutoRunPhase,
+  type AutoRunState,
+  type AutoRunStopReason,
   childThreadLinksOf,
   type ComposerAttachment,
   type ComposerDraftSyncSource,
@@ -226,6 +234,19 @@ type ExtensionUiDialogRequest = Extract<
   readonly requestId: string;
   readonly timeoutMs?: number;
 };
+export interface AutoRunNoticeEvent {
+  readonly sessionRef: SessionRef;
+  readonly kind: "attention" | "completion" | "failure";
+  readonly body: string;
+}
+
+type AutoRunNoticeListener = (event: AutoRunNoticeEvent) => void | Promise<void>;
+
+interface AutoRunController {
+  cancelled: boolean;
+  state: AutoRunState;
+}
+
 export interface DesktopAppStoreOptions {
   readonly userDataDir: string;
   readonly initialWorkspacePaths: readonly string[];
@@ -255,6 +276,7 @@ export class DesktopAppStore {
   private readonly selectedTranscriptListeners = new Set<SelectedTranscriptListener>();
   private readonly extensionUiListeners = new Set<(update: SessionExtensionUiUpdate) => void>();
   private readonly sessionEventListeners = new Set<SessionEventListener>();
+  private readonly autoRunNoticeListeners = new Set<AutoRunNoticeListener>();
   private readonly sessionEventQueues = new Map<string, Promise<void>>();
   /**
    * Trailing-edge coalescers for per-session command refreshes, keyed by session
@@ -311,6 +333,7 @@ export class DesktopAppStore {
   private scheduledTasksWritable = false;
   private readonly attachmentStore: AttachmentStore;
   private readonly suggestionSends = new Map<string, SuggestionSend>();
+  private readonly autoRuns = new Map<string, AutoRunController>();
   private readonly sessionState = new SessionStateMap();
   private readonly taskWorkbenchTemplatesBySession = new Map<string, TaskWorkbenchTemplate>();
   private readonly runtimeByWorkspace = new Map<string, RuntimeSnapshot>();
@@ -797,6 +820,9 @@ export class DesktopAppStore {
       suggestionPending: this.suggestionSends.get(
         sessionKey({ workspaceId: selectedWorkspaceId, sessionId: selectedSessionId }),
       )?.kind,
+      autoRun: this.autoRuns.get(
+        sessionKey({ workspaceId: selectedWorkspaceId, sessionId: selectedSessionId }),
+      )?.state,
       composerDraft: this.resolveComposerDraft(selectedWorkspaceId, selectedSessionId),
       composerDraftSyncSource: selectionChanged
         ? "selection"
@@ -1127,12 +1153,330 @@ export class DesktopAppStore {
     return { text: refined, reference };
   }
 
+  subscribeToAutoRunNotices(listener: AutoRunNoticeListener): () => void {
+    this.autoRunNoticeListeners.add(listener);
+    return () => {
+      this.autoRunNoticeListeners.delete(listener);
+    };
+  }
+
+  isAutoRunning(sessionRef: SessionRef): boolean {
+    return this.autoRuns.get(sessionKey(sessionRef))?.state.status === "running";
+  }
+
+  private emitAutoRunNotice(event: AutoRunNoticeEvent): void {
+    for (const listener of this.autoRunNoticeListeners) {
+      Promise.resolve(listener(event)).catch((error: unknown) => {
+        console.error("[app-store] Auto run notice listener failed", error);
+      });
+    }
+  }
+
+  private updateAutoRunState(key: string, controller: AutoRunController, next: AutoRunState): void {
+    if (this.autoRuns.get(key) !== controller) return;
+    controller.state = next;
+    this.emit();
+  }
+
+  private stopAutoRun(
+    target: SessionRef,
+    controller: AutoRunController,
+    stopReason: AutoRunStopReason,
+    detail: string,
+    noticeKind?: AutoRunNoticeEvent["kind"],
+  ): void {
+    const key = sessionKey(target);
+    if (this.autoRuns.get(key) !== controller) return;
+    controller.cancelled = true;
+    controller.state = {
+      ...controller.state,
+      status: "stopped",
+      phase: undefined,
+      stopReason,
+      detail,
+      updatedAt: new Date().toISOString(),
+    };
+    this.emit();
+    if (noticeKind) {
+      this.emitAutoRunNotice({ sessionRef: target, kind: noticeKind, body: detail });
+    }
+  }
+
+  private cancelAutoRunForSession(
+    sessionRef: SessionRef,
+    stopReason: AutoRunStopReason = "paused",
+    detail = "Auto paused.",
+  ): void {
+    const key = sessionKey(sessionRef);
+    const controller = this.autoRuns.get(key);
+    if (!controller || controller.state.status !== "running") return;
+    this.stopAutoRun(sessionRef, controller, stopReason, detail);
+  }
+
+  private async awaitAutoTurnSettled(
+    target: SessionRef,
+    controller: AutoRunController,
+  ): Promise<void> {
+    const key = sessionKey(target);
+    while (!controller.cancelled && this.sessionEventQueues.has(key)) {
+      await this.sessionEventQueues.get(key);
+    }
+    if (controller.cancelled || this.findSessionRecord(target)?.status !== "running") {
+      return;
+    }
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        unsubscribe();
+        resolve();
+      };
+      const timer = setTimeout(done, 15_000);
+      const unsubscribe = this.subscribe(() => {
+        if (controller.cancelled || this.findSessionRecord(target)?.status !== "running") {
+          done();
+        }
+      });
+      if (controller.cancelled || this.findSessionRecord(target)?.status !== "running") {
+        done();
+      }
+    });
+    while (!controller.cancelled && this.sessionEventQueues.has(key)) {
+      await this.sessionEventQueues.get(key);
+    }
+  }
+
+  private async runAutoLoop(target: SessionRef, controller: AutoRunController): Promise<void> {
+    const key = sessionKey(target);
+    let completedSteps = 0;
+    let completedBuilds = 0;
+    let justMaintained = false;
+
+    try {
+      while (!controller.cancelled && completedSteps < controller.state.maxSteps) {
+        const shouldMaintain =
+          completedBuilds > 0 && completedBuilds % AUTO_MAINTAIN_INTERVAL === 0 && !justMaintained;
+        const intent = shouldMaintain ? ("maintain" as const) : ("next-step" as const);
+        const phase: AutoRunPhase = shouldMaintain ? "maintain" : "discover";
+
+        this.updateAutoRunState(key, controller, {
+          ...controller.state,
+          status: "running",
+          step: completedSteps,
+          completedBuilds,
+          phase,
+          updatedAt: new Date().toISOString(),
+        });
+
+        await this.sendSuggestionInternal(
+          target,
+          { action: "discover", source: { kind: "project", intent } },
+          true,
+        );
+        if (controller.cancelled || this.autoRuns.get(key) !== controller) return;
+
+        await this.awaitAutoTurnSettled(target, controller);
+        if (controller.cancelled || this.autoRuns.get(key) !== controller) return;
+
+        const transcript =
+          this.sessionState.transcriptCache.get(key) ?? (await this.driver.getTranscript(target));
+        const outcome = this.sessionState.lastRunOutcomeBySession.get(key);
+
+        if (outcome !== "completed") {
+          const stopped = outcome === "stopped";
+          this.stopAutoRun(
+            target,
+            controller,
+            stopped ? "paused" : "error",
+            stopped ? "Auto paused." : "Auto paused because discovery did not finish cleanly.",
+            stopped ? undefined : "failure",
+          );
+          return;
+        }
+
+        const decision = suggestedDecision(transcript, outcome);
+        if (decision) {
+          this.stopAutoRun(
+            target,
+            controller,
+            "decision",
+            "Auto paused for your decision.",
+            "attention",
+          );
+          return;
+        }
+
+        const turn = latestSuggestionTurn(transcript, outcome);
+        const task = suggestedTask(turn);
+        if (!task) {
+          if (intent === "maintain") {
+            justMaintained = true;
+            continue;
+          }
+          this.stopAutoRun(
+            target,
+            controller,
+            "direction-met",
+            "Auto stopped: no next task was proposed.",
+            "completion",
+          );
+          return;
+        }
+
+        const referenceText = discoveryReference(transcript);
+        this.updateAutoRunState(key, controller, {
+          ...controller.state,
+          status: "running",
+          step: completedSteps,
+          completedBuilds,
+          phase: "task",
+          updatedAt: new Date().toISOString(),
+        });
+
+        await this.sendSuggestionInternal(
+          target,
+          {
+            action: "create-task",
+            text: task.text,
+            source: referenceText ? { quote: { kind: "discovery", text: referenceText } } : {},
+          },
+          true,
+        );
+        if (controller.cancelled || this.autoRuns.get(key) !== controller) return;
+
+        await this.awaitAutoTurnSettled(target, controller);
+        if (controller.cancelled || this.autoRuns.get(key) !== controller) return;
+
+        const postTaskTranscript =
+          this.sessionState.transcriptCache.get(key) ?? (await this.driver.getTranscript(target));
+        const postTaskOutcome = this.sessionState.lastRunOutcomeBySession.get(key);
+        const verification = verifyAutoTaskTurn(postTaskTranscript, postTaskOutcome);
+        if (!verification.ok) {
+          const stopped = postTaskOutcome === "stopped";
+          this.stopAutoRun(
+            target,
+            controller,
+            stopped ? "paused" : "verification-failed",
+            verification.reason ?? "Auto paused: verification check failed.",
+            stopped ? undefined : "failure",
+          );
+          return;
+        }
+
+        completedSteps += 1;
+        if (intent === "next-step") {
+          completedBuilds += 1;
+          justMaintained = false;
+        } else {
+          justMaintained = true;
+        }
+
+        this.updateAutoRunState(key, controller, {
+          ...controller.state,
+          status: "running",
+          step: completedSteps,
+          completedBuilds,
+          phase: undefined,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+
+      if (!controller.cancelled && this.autoRuns.get(key) === controller) {
+        this.stopAutoRun(
+          target,
+          controller,
+          "budget-reached",
+          `Auto completed ${completedSteps} of ${controller.state.maxSteps} steps.`,
+          "completion",
+        );
+      }
+    } catch (error: unknown) {
+      if (controller.cancelled || this.autoRuns.get(key) !== controller) return;
+      const message =
+        error instanceof Error && error.message.trim()
+          ? `Auto paused: ${error.message.trim()}`
+          : "Auto paused because a step failed.";
+      this.stopAutoRun(target, controller, "error", message, "failure");
+    }
+  }
+
   async sendSuggestion(target: SessionRef, request: SuggestionAction): Promise<void> {
+    const key = sessionKey(target);
+    if (request.action === "auto-dismiss") {
+      const existing = this.autoRuns.get(key);
+      if (existing && existing.state.status !== "running") {
+        this.autoRuns.delete(key);
+        this.emit();
+      }
+      return;
+    }
+    if (request.action === "auto-stop") {
+      const existing = this.autoRuns.get(key);
+      if (existing && existing.state.status === "running") {
+        this.stopAutoRun(target, existing, "paused", "Auto paused.");
+      }
+      const thread = this.findSessionRecord(target);
+      if (thread?.status === "running") {
+        await this.cancelCurrentRun(target);
+      }
+      return;
+    }
+    if (request.action === "auto-start") {
+      const thread = this.findSessionRecord(target);
+      const workspace = this.workspaceRefFromState(target.workspaceId);
+      if (!workspace || !thread || thread.archivedAt) {
+        throw new Error("Open an active thread to run Auto.");
+      }
+      if (
+        thread.status === "running" ||
+        this.suggestionSends.has(key) ||
+        this.autoRuns.get(key)?.state.status === "running"
+      ) {
+        throw new Error("Wait for this thread’s current run to finish.");
+      }
+      const maxSteps = request.maxSteps ?? DEFAULT_AUTO_MAX_STEPS;
+      const controller: AutoRunController = {
+        cancelled: false,
+        state: {
+          status: "running",
+          step: 0,
+          maxSteps,
+          completedBuilds: 0,
+          phase: "discover",
+          updatedAt: new Date().toISOString(),
+        },
+      };
+      this.autoRuns.set(key, controller);
+      this.emit();
+      void this.runAutoLoop(target, controller).catch((error: unknown) => {
+        console.error("[app-store] Auto run loop failed", error);
+      });
+      return;
+    }
+    return this.sendSuggestionInternal(target, request, false);
+  }
+
+  private async sendSuggestionInternal(
+    target: SessionRef,
+    request: Exclude<
+      SuggestionAction,
+      { readonly action: "auto-start" | "auto-stop" | "auto-dismiss" }
+    >,
+    fromAuto: boolean,
+  ): Promise<void> {
     const key = sessionKey(target);
     const thread = this.findSessionRecord(target);
     const workspace = this.workspaceRefFromState(target.workspaceId);
     if (!workspace || !thread || thread.archivedAt) {
       throw new Error("Open an active thread to use Build or Maintain.");
+    }
+    if (!fromAuto) {
+      const activeAuto = this.autoRuns.get(key);
+      if (activeAuto?.state.status === "running") {
+        throw new Error("Pause Auto before starting another suggestion.");
+      }
+      if (activeAuto) {
+        this.autoRuns.delete(key);
+      }
     }
     if (thread.status === "running" || this.suggestionSends.has(key)) {
       throw new Error("Wait for this thread’s current run to finish.");
@@ -1409,6 +1753,7 @@ export class DesktopAppStore {
   }
 
   async archiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState> {
+    this.cancelAutoRunForSession(toSessionRef(target), "paused", "Auto paused.");
     return this.workspaceOwner.archiveSession(target);
   }
 
@@ -1607,6 +1952,7 @@ export class DesktopAppStore {
     }
     const send = this.suggestionSends.get(sessionKey(sessionRef));
     if (send) delete send.recovery;
+    this.cancelAutoRunForSession(sessionRef, "paused", "Auto paused.");
     await this.orchestrationOwner.cancelChildRunsForParent(sessionRef);
     return this.conversationOwner.cancelCurrentRun(sessionRef);
   }
@@ -3091,6 +3437,12 @@ export class DesktopAppStore {
     for (const key of this.sessionSchemaInfoCache.keys()) {
       if (!activeKeys.has(key)) {
         this.sessionSchemaInfoCache.delete(key);
+      }
+    }
+    for (const [key, controller] of this.autoRuns) {
+      if (!activeKeys.has(key)) {
+        controller.cancelled = true;
+        this.autoRuns.delete(key);
       }
     }
     this.pruneOrphanedUiState(activeKeys, persistedUiChanged);

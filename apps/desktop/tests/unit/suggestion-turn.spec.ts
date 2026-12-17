@@ -1,5 +1,6 @@
 import type { SessionTranscriptMessage } from "@pi-gui/session-driver";
 import { expect, test } from "@playwright/test";
+import { CREATED_TASK_TAG } from "../../contracts/code-suggestion";
 import { appendDirectionDecisions } from "../../contracts/project-direction";
 import {
   decisionReplyBody,
@@ -14,6 +15,7 @@ import {
   suggestedDecision,
   suggestedTask,
   SUGGESTION_MESSAGE_TAGS,
+  verifyAutoTaskTurn,
 } from "../../contracts/suggestion-turn";
 
 function message(role: "user" | "assistant", text: string): SessionTranscriptMessage {
@@ -296,4 +298,56 @@ test("decision replies continue discovery, carry choices into task reference, an
       { question: "How should the engine be used first?", choice: "UCI protocol" },
     ]),
   ).toEqual(updated);
+});
+
+test("verifyAutoTaskTurn enforces clean completion and empirical tool verification", () => {
+  const taskUser = {
+    ...message("user", "Approved task:\nAdd tests."),
+    messageTag: CREATED_TASK_TAG,
+  };
+  const okReply = message("assistant", "Added tests and verified with cargo test.");
+  const tool = (toolName: string, status: "success" | "error") => ({
+    kind: "tool" as const,
+    toolName,
+    status,
+  });
+
+  // Clean task with passing bash check
+  expect(
+    verifyAutoTaskTurn(
+      [taskUser, tool("write", "success"), tool("bash", "success"), okReply],
+      "completed",
+    ),
+  ).toEqual({ ok: true });
+
+  // Earlier failed bash recovered by a later passing bash check
+  expect(
+    verifyAutoTaskTurn(
+      [taskUser, tool("bash", "error"), tool("edit", "success"), tool("bash", "success"), okReply],
+      "completed",
+    ),
+  ).toEqual({ ok: true });
+
+  // Final bash check failed -> pause Auto
+  expect(
+    verifyAutoTaskTurn(
+      [taskUser, tool("write", "success"), tool("bash", "error"), okReply],
+      "completed",
+    ).ok,
+  ).toBe(false);
+
+  // Last tool call failed even after a passing bash -> pause Auto
+  expect(
+    verifyAutoTaskTurn(
+      [taskUser, tool("bash", "success"), tool("edit", "error"), okReply],
+      "completed",
+    ).ok,
+  ).toBe(false);
+
+  // Non-completed outcome or incomplete reply -> pause Auto
+  expect(verifyAutoTaskTurn([taskUser, okReply], "failed").ok).toBe(false);
+  expect(verifyAutoTaskTurn([taskUser, okReply], "stopped").ok).toBe(false);
+  expect(verifyAutoTaskTurn([taskUser, { ...okReply, incomplete: true }], "completed").ok).toBe(
+    false,
+  );
 });

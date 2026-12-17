@@ -318,6 +318,7 @@ export default function App() {
     selectedSession,
     snapshot?.suggestionPrompts.keepPriorContext ?? false,
     isTranscriptLoading || Boolean(transcriptFailed) || Boolean(snapshot?.suggestionPending),
+    snapshot?.autoRun,
   );
   const ready = !suggestions.pending && !selectedSessionModelOnboarding.requiresModelSelection;
   const threadSearch = useThreadSearch(

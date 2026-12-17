@@ -1,7 +1,7 @@
 import { Notification, type BrowserWindow } from "electron";
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { DesktopAppStore } from "../application/app-store";
+import type { AutoRunNoticeEvent, DesktopAppStore } from "../application/app-store";
 import type { NotificationPermissionService } from "./notification-permission";
 import type { DesktopAppState } from "../../contracts/desktop-state";
 import { sessionKey } from "@pi-gui/session-driver";
@@ -65,9 +65,15 @@ export class NotificationManager {
         console.error("[notification-manager] handleEvent failed", error);
       });
     });
+    const stopAutoNotices = this.store.subscribeToAutoRunNotices((event) => {
+      void this.handleAutoRunNotice(event).catch((error: unknown) => {
+        console.error("[notification-manager] handleAutoRunNotice failed", error);
+      });
+    });
     return () => {
       stopState();
       stopEvents();
+      stopAutoNotices();
       this.trackWindow(null);
     };
   }
@@ -197,12 +203,44 @@ export class NotificationManager {
     return true;
   }
 
+  private async handleAutoRunNotice(event: AutoRunNoticeEvent): Promise<void> {
+    if (!Notification.isSupported()) {
+      return;
+    }
+    const preferences = this.latestState?.notificationPreferences;
+    if (event.kind === "attention" && preferences && !preferences.attentionNeeded) {
+      return;
+    }
+    if (event.kind === "failure" && preferences && !preferences.backgroundFailure) {
+      return;
+    }
+    if (event.kind === "completion" && preferences && !preferences.backgroundCompletion) {
+      return;
+    }
+    const window = this.getWindow();
+    if (
+      window &&
+      !window.isDestroyed() &&
+      isSessionActivelyViewed(this.latestState, event.sessionRef, window)
+    ) {
+      return;
+    }
+    await this.showNotification(
+      event.sessionRef,
+      this.titleForSession(event.sessionRef),
+      event.body,
+    );
+  }
+
   private shouldNotify(event: SessionDriverEvent): boolean {
     if (
       event.type !== "runCompleted" &&
       event.type !== "runFailed" &&
       event.type !== "hostUiRequest"
     ) {
+      return false;
+    }
+    if (event.type === "runCompleted" && this.store.isAutoRunning(event.sessionRef)) {
       return false;
     }
 

@@ -53,7 +53,14 @@ export type SuggestionAction =
       readonly selections: readonly DecisionSelection[];
       readonly saveToDirection?: boolean;
     }
-  | { readonly action: "delegate-decision"; readonly messageId: string };
+  | { readonly action: "delegate-decision"; readonly messageId: string }
+  | { readonly action: "auto-start"; readonly maxSteps?: number }
+  | { readonly action: "auto-stop" }
+  | { readonly action: "auto-dismiss" };
+
+export const DEFAULT_AUTO_MAX_STEPS = 5;
+export const MAX_AUTO_STEPS = 10;
+export const AUTO_MAINTAIN_INTERVAL = 3;
 
 export const SUGGESTION_MESSAGE_TAGS = {
   "next-step": "pi-gui.suggestion.build",
@@ -64,10 +71,17 @@ export const SUGGESTION_MESSAGE_TAGS = {
   start: "pi-gui.suggestion.try",
 } as const satisfies Record<Exclude<SuggestionPromptAction, "refine-direction"> | "decide", string>;
 
+interface SuggestionTranscriptToolItem {
+  readonly kind: "tool";
+  readonly toolName: string;
+  readonly status: string;
+}
+
 type SuggestionTranscriptItem =
   | SessionTranscriptMessage
+  | SuggestionTranscriptToolItem
   | { readonly kind: "summary"; readonly freshContext?: true }
-  | { readonly kind: "tool" | "activity" | "card" | "custom" | "pin" | "contextBoundary" };
+  | { readonly kind: "activity" | "card" | "custom" | "pin" | "contextBoundary" };
 
 /** A manual title alone is never enough evidence that this is a discovery thread. */
 export function isUntitledDiscovery(
@@ -365,4 +379,73 @@ export function retrySuggestionPrompt(turn: NonNullable<ReturnType<typeof latest
 
 function isCompleteReply(reply: SessionTranscriptMessage | undefined): boolean {
   return Boolean(reply && !reply.incomplete && !printedToolCall(reply.text));
+}
+
+export interface AutoTaskVerificationResult {
+  readonly ok: boolean;
+  readonly reason?: string;
+}
+
+/**
+ * Zero-config empirical verification gate for bounded Auto:
+ * requires a clean completed run, a complete final reply, and no unrecovered tool failure
+ * (including the final shell/bash verification command, if any ran).
+ */
+export function verifyAutoTaskTurn(
+  transcript: readonly SuggestionTranscriptItem[],
+  outcome?: SessionSnapshot["lastRunOutcome"],
+): AutoTaskVerificationResult {
+  if (outcome !== "completed") {
+    return {
+      ok: false,
+      reason:
+        outcome === "stopped"
+          ? "Auto paused because the task was stopped."
+          : "Auto paused because the task run did not finish cleanly.",
+    };
+  }
+
+  let taskStartIndex = -1;
+  for (let i = transcript.length - 1; i >= 0; i--) {
+    const item = transcript[i];
+    if (separatesSuggestionContext(item)) break;
+    if (item?.kind === "message" && item.role === "user" && item.messageTag === CREATED_TASK_TAG) {
+      taskStartIndex = i;
+      break;
+    }
+  }
+  if (taskStartIndex < 0) {
+    return { ok: false, reason: "Auto paused: could not verify the completed task turn." };
+  }
+
+  let finalReply: SessionTranscriptMessage | undefined;
+  let lastTool: SuggestionTranscriptToolItem | undefined;
+  let lastBash: SuggestionTranscriptToolItem | undefined;
+
+  for (let i = taskStartIndex + 1; i < transcript.length; i++) {
+    const item = transcript[i];
+    if (!item) continue;
+    if (item.kind === "message" && item.role === "assistant" && item.text.trim()) {
+      finalReply = item;
+    } else if (item.kind === "tool") {
+      lastTool = item;
+      if (item.toolName.toLowerCase() === "bash") {
+        lastBash = item;
+      }
+    }
+  }
+
+  if (!isCompleteReply(finalReply)) {
+    return { ok: false, reason: "Auto paused: the task ended without a complete final reply." };
+  }
+  if (lastBash && lastBash.status !== "success") {
+    return { ok: false, reason: "Auto paused: the final verification command failed." };
+  }
+  if (lastTool && lastTool.status !== "success") {
+    return {
+      ok: false,
+      reason: `Auto paused: the last tool call (${lastTool.toolName}) failed.`,
+    };
+  }
+  return { ok: true };
 }

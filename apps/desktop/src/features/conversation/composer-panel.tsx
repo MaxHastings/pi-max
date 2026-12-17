@@ -24,6 +24,7 @@ import type {
   ComposerSlashOptionEmptyState,
 } from "./composer-commands";
 import {
+  ComposerAutoStatus,
   ComposerSuggestionActions,
   type ComposerSuggestionWorkflow,
 } from "./composer-suggestion-actions";
@@ -184,7 +185,8 @@ export function ComposerPanel({
     <footer className="composer" aria-busy={preparingTaskDraft}>
       <div className="conversation conversation--composer" inert={preparingTaskDraft}>
         <ExtensionNotices notices={extensionNotices} />
-        {!selectedSession.archivedAt && !running && (
+        {!selectedSession.archivedAt && <ComposerAutoStatus workflow={workflow} />}
+        {!selectedSession.archivedAt && !running && workflow.autoRun?.status !== "running" && (
           <ComposerSuggestionActions workflow={workflow} />
         )}
         <ComposerSurface

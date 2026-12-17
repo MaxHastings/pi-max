@@ -1,5 +1,5 @@
 import { readDirection } from "../../contracts/project-direction";
-import type { SuggestionAction } from "../../contracts/suggestion-turn";
+import { MAX_AUTO_STEPS, type SuggestionAction } from "../../contracts/suggestion-turn";
 import { ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import path from "node:path";
 import type { SessionRef } from "@pi-gui/session-driver";
@@ -1471,6 +1471,23 @@ function expectDecisionSelections(raw: unknown) {
 
 function expectSuggestionAction(raw: unknown): SuggestionAction {
   const input = expectRecord(raw, "suggestion action");
+  if (input.action === "auto-start") {
+    if (input.maxSteps !== undefined) {
+      if (
+        typeof input.maxSteps !== "number" ||
+        !Number.isInteger(input.maxSteps) ||
+        input.maxSteps < 1 ||
+        input.maxSteps > MAX_AUTO_STEPS
+      ) {
+        throw new Error(`Auto steps must be an integer between 1 and ${MAX_AUTO_STEPS}.`);
+      }
+      return { action: "auto-start", maxSteps: input.maxSteps };
+    }
+    return { action: "auto-start" };
+  }
+  if (input.action === "auto-stop" || input.action === "auto-dismiss") {
+    return { action: input.action };
+  }
   if (input.action === "discover") {
     return { action: "discover", source: expectSuggestionSource(input.source) };
   }

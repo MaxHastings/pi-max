@@ -1,6 +1,7 @@
 import { createContext, type ReactNode } from "react";
 import type { useSuggestionActions } from "./use-suggestion-actions";
 import { WORKFLOW_ACTIONS, type ProjectSuggestionSource } from "../../../contracts/code-suggestion";
+import type { AutoRunPhase, AutoRunState } from "../../../contracts/desktop-state";
 import type { latestSuggestionTurn, SuggestionAction } from "../../../contracts/suggestion-turn";
 import { SparkIcon } from "../../ui/icons";
 
@@ -10,11 +11,74 @@ export const ProposalContext =
 export interface ComposerSuggestionWorkflow {
   readonly taskEditor: ReactNode;
   readonly suggestion: ReturnType<typeof latestSuggestionTurn>;
+  readonly autoRun?: AutoRunState;
+  readonly startAuto?: () => void;
+  readonly stopAuto: () => void;
+  readonly dismissAuto: () => void;
   readonly pending: boolean;
   readonly error?: string;
   readonly review: (text: string) => void;
   readonly act: (action: SuggestionAction) => void;
   readonly open: (source: ProjectSuggestionSource) => void;
+}
+
+function autoPhaseLabel(phase: AutoRunPhase | undefined): string {
+  if (phase === "maintain") return "Checking maintenance…";
+  if (phase === "task") return "Running task…";
+  return "Checking next step…";
+}
+
+export function ComposerAutoStatus({
+  workflow,
+}: {
+  readonly workflow: ComposerSuggestionWorkflow;
+}) {
+  const { autoRun } = workflow;
+  if (!autoRun) return null;
+
+  if (autoRun.status === "running") {
+    const activeStep = Math.min(autoRun.step + 1, autoRun.maxSteps);
+    return (
+      <div className="composer__auto-status composer__auto-status--running" role="status">
+        <span className="composer__auto-dot" aria-hidden="true" />
+        <span className="composer__auto-label">
+          Auto · Step {activeStep}/{autoRun.maxSteps} · {autoPhaseLabel(autoRun.phase)}
+        </span>
+        <button
+          type="button"
+          className="button button--secondary composer__auto-action"
+          onClick={workflow.stopAuto}
+        >
+          Pause Auto
+        </button>
+      </div>
+    );
+  }
+
+  if (!autoRun.detail) return null;
+  const tone =
+    autoRun.stopReason === "verification-failed" || autoRun.stopReason === "error"
+      ? "error"
+      : autoRun.stopReason === "decision"
+        ? "attention"
+        : "neutral";
+
+  return (
+    <div
+      className={`composer__auto-status composer__auto-status--${tone}`}
+      role={tone === "error" ? "alert" : "status"}
+    >
+      <span className="composer__auto-label">{autoRun.detail}</span>
+      <button
+        type="button"
+        className="composer__auto-dismiss"
+        aria-label="Dismiss Auto status"
+        onClick={workflow.dismissAuto}
+      >
+        ×
+      </button>
+    </div>
+  );
 }
 
 export function ComposerSuggestionActions({
@@ -78,6 +142,15 @@ export function ComposerSuggestionActions({
               {label}
             </button>
           ))}
+          <button
+            type="button"
+            className="button button--secondary composer__workflow composer__workflow--auto"
+            disabled={disabled || !workflow.startAuto}
+            title="Run up to 5 verified steps, pausing at any decision or failure"
+            onClick={() => workflow.startAuto?.()}
+          >
+            Auto
+          </button>
         </div>
       </div>
     </>

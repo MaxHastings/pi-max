@@ -485,6 +485,22 @@ export interface StartupDiagnostic {
   readonly workspacePath?: string;
 }
 
+export type AutoRunPhase = "discover" | "maintain" | "task";
+
+export type AutoRunStopReason =
+  "decision" | "direction-met" | "verification-failed" | "budget-reached" | "paused" | "error";
+
+export interface AutoRunState {
+  readonly status: "running" | "stopped";
+  readonly step: number;
+  readonly maxSteps: number;
+  readonly completedBuilds: number;
+  readonly phase?: AutoRunPhase;
+  readonly stopReason?: AutoRunStopReason;
+  readonly detail?: string;
+  readonly updatedAt: string;
+}
+
 export interface DesktopAppState {
   readonly workspaces: readonly WorkspaceRecord[];
   readonly worktreesByWorkspace: Readonly<Record<string, readonly WorktreeRecord[]>>;
@@ -518,6 +534,8 @@ export interface DesktopAppState {
   readonly scheduledTasks: readonly ScheduledTaskRecord[];
   /** A suggestion send for the selected thread, including automatic recovery. */
   readonly suggestionPending?: "discovery" | "task";
+  /** Bounded Auto ("Autopilot until Fork") state for the selected thread, if active or recently stopped. */
+  readonly autoRun?: AutoRunState;
   readonly suggestionPrompts: SuggestionPromptSettings;
   readonly notificationPreferences: NotificationPreferences;
   readonly integratedTerminalShell: string;
