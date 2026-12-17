@@ -2731,6 +2731,7 @@ test("Decision Card Dig deeper compares long-term trade-offs and re-presents the
     "Evidence: The workspace has no UI crate yet.",
     "- Retained scene graph (Recommended) — Holds up for long transcripts and IDE polish; more upfront architecture.",
     "- Immediate-mode rendering — Fastest prototype; hits text-selection and scroll limits at scale.",
+    "Rule: daily-driver IDE → Retained scene graph; quick throwaway prototype → Immediate-mode.",
   ].join("\n");
   const resolvedTask =
     "Create crates/gui with a retained scene graph shell and verify with cargo test.";
@@ -2765,6 +2766,9 @@ test("Decision Card Dig deeper compares long-term trade-offs and re-presents the
     await expect(
       card().locator(".decision-card__option").filter({ hasText: "Retained scene graph" }),
     ).toContainText("Recommended");
+    await expect(card().locator(".decision-card__rule")).toContainText(
+      "daily-driver IDE → Retained scene graph",
+    );
     expect(server.requests).toHaveLength(2);
     expect(server.requests[1]!.messages.length).toBeGreaterThan(2);
 

@@ -1498,6 +1498,22 @@
   color: var(--text-strong);
 }
 
+.decision-card__rule {
+  margin: 2px 0 0;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border-left: 2px solid var(--accent-tint-border);
+  background: var(--overlay-subtle);
+  font-size: 12.5px;
+  color: var(--muted-strong);
+  line-height: var(--leading-snug);
+}
+
+.decision-card__rule-label {
+  font-weight: var(--font-semibold);
+  color: var(--text-strong);
+}
+
 .decision-card__options {
   display: grid;
   gap: 6px;

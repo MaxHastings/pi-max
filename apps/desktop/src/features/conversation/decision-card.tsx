@@ -184,6 +184,11 @@ export function DecisionCard({ forks, onSubmit, onDelegate, onDigDeeper }: Decis
             </button>
           )}
         </div>
+        {fork.rule ? (
+          <p className="decision-card__rule">
+            <span className="decision-card__rule-label">Rule:</span> {renderInlineCode(fork.rule)}
+          </p>
+        ) : null}
       </fieldset>
 
       {isLast ? (

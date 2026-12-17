@@ -21,6 +21,7 @@ export interface DecisionOption {
 export interface DecisionFork {
   readonly question: string;
   readonly evidence?: string;
+  readonly rule?: string;
   readonly options: readonly DecisionOption[];
 }
 
@@ -193,6 +194,7 @@ export function printedToolCall(text: string): boolean {
 
 const DECISION_HEADER = /^(?:\*{0,2}|#{1,4}\s*)Decision(?:\s+\d+)?:\*{0,2}[ \t]+(.+)$/i;
 const EVIDENCE_HEADER = /^\*{0,2}Evidence:\*{0,2}[ \t]+(.+)$/i;
+const RULE_HEADER = /^\*{0,2}Rule(?:\s+of\s+thumb)?:\*{0,2}[ \t]+(.+)$/i;
 const OPTION_BULLET = /^(?:[-*•]|\d+[.)])[ \t]+(.+)$/;
 const RECOMMENDED_MARKER = /\s*(?:\(\s*recommended\s*\)|\[\s*recommended\s*\])/i;
 const RECOMMENDED_MARKER_GLOBAL = /\s*(?:\(\s*recommended\s*\)|\[\s*recommended\s*\])/gi;
@@ -264,7 +266,8 @@ export function suggestedDecision(
   if (blockLines.some((line) => /^\s*Task:/i.test(line) || /```|~~~/i.test(line))) return;
 
   const forks: DecisionFork[] = [];
-  let current: { question: string; evidence?: string; options: DecisionOption[] } | undefined;
+  let current:
+    { question: string; evidence?: string; rule?: string; options: DecisionOption[] } | undefined;
   let sawBlankSinceLastContent = false;
   let sawTrailingSignoff = false;
 
@@ -280,6 +283,7 @@ export function suggestedDecision(
     forks.push({
       question: current.question,
       ...(current.evidence ? { evidence: current.evidence } : {}),
+      ...(current.rule ? { rule: current.rule } : {}),
       options: current.options,
     });
     current = undefined;
@@ -327,10 +331,20 @@ export function suggestedDecision(
       continue;
     }
     const bullet = OPTION_BULLET.exec(line);
-    if (bullet) {
+    if (bullet && !current.rule) {
       const option = parseDecisionOption(bullet[1] ?? "");
       if (!option) return;
       current.options.push(option);
+      sawBlankSinceLastContent = false;
+      continue;
+    }
+    const rule = RULE_HEADER.exec(line);
+    if (rule && current.options.length >= 2 && !current.rule) {
+      const detail = stripOuterBold(rule[1] ?? "")
+        .replace(/\*+$/, "")
+        .trim();
+      if (!detail || detail.length > 500) return;
+      current.rule = detail;
       sawBlankSinceLastContent = false;
       continue;
     }
