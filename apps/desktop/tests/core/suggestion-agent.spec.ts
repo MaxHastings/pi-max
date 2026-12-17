@@ -2250,7 +2250,7 @@ test("Decision Card resolves Build forks across restart, updates direction, and 
       "Checked the empty checkout against the chess engine direction.",
     );
     await expect(card().getByText("Recommended")).toHaveCount(2);
-    await expect(card().getByRole("button", { name: "Propose task" })).toBeDisabled();
+    await expect(card().getByRole("button", { name: "Continue" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Try this" })).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("decision-card.png"), scale: "css" });
 
@@ -2259,26 +2259,26 @@ test("Decision Card resolves Build forks across restart, updates direction, and 
     app = await launch();
     page = await app.firstWindow();
     await expect(card()).toBeVisible();
-    await expect(card().getByRole("button", { name: "Propose task" })).toBeDisabled();
+    await expect(card().getByRole("button", { name: "Continue" })).toBeDisabled();
 
     // Selecting only one fork keeps submission blocked until all forks are answered.
     await card()
       .getByRole("radio", { name: /UCI protocol over stdin\/stdout/ })
       .check();
-    await expect(card().getByRole("button", { name: "Propose task" })).toBeDisabled();
+    await expect(card().getByRole("button", { name: "Continue" })).toBeDisabled();
 
-    // Custom "Other…" answer unlocks Propose task and can optionally save choices to direction.
+    // Custom "Other…" answer unlocks Continue and can optionally save choices to direction.
     const secondFork = card().locator("fieldset").nth(1);
     await secondFork.getByRole("radio", { name: "Other…" }).check();
     const customInput = secondFork.getByRole("textbox", {
       name: "Custom answer for Which board representation should we commit to?",
     });
     await expect(customInput).toBeFocused();
-    await expect(card().getByRole("button", { name: "Propose task" })).toBeDisabled();
+    await expect(card().getByRole("button", { name: "Continue" })).toBeDisabled();
     await customInput.fill("Bitboards with perft verification");
-    await expect(card().getByRole("button", { name: "Propose task" })).toBeEnabled();
+    await expect(card().getByRole("button", { name: "Continue" })).toBeEnabled();
     await card().getByRole("checkbox", { name: "Add choices to Project Direction" }).check();
-    await card().getByRole("button", { name: "Propose task" }).click();
+    await card().getByRole("button", { name: "Continue" }).click();
 
     const proposal = page.getByRole("region", { name: "Suggested task" });
     await expect(proposal).toBeVisible();
@@ -2407,7 +2407,7 @@ test("Decision Card handles Stop + Retry, Direction editor persistence, and Edit
     await expect(card).toBeVisible();
     await card.getByRole("radio", { name: /In-memory trigram index/ }).check();
     await card.getByRole("checkbox", { name: "Add choices to Project Direction" }).check();
-    await card.getByRole("button", { name: "Propose task" }).click();
+    await card.getByRole("button", { name: "Continue" }).click();
 
     // Stop mid-continuation and confirm Retry recovers in the same discovery context.
     await expect(page.locator(".timeline-item--assistant").last()).toContainText(
@@ -2507,7 +2507,7 @@ test("Decision Card re-renders after brainstorming in normal chat and resolves i
     await card()
       .getByRole("radio", { name: /Separate GameState wrapper/ })
       .check();
-    await card().getByRole("button", { name: "Propose task" }).click();
+    await card().getByRole("button", { name: "Continue" }).click();
 
     const proposal = page.getByRole("region", { name: "Suggested task" });
     await expect(proposal).toBeVisible();

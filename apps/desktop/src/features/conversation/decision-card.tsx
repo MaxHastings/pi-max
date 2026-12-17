@@ -131,7 +131,7 @@ export function DecisionCard({ forks, onSubmit, onDelegate }: DecisionCardProps)
       </label>
       <div className="task-proposal__actions">
         <button type="submit" className="button button--primary" disabled={!ready}>
-          Propose task
+          Continue
         </button>
         <button type="button" className="button button--ghost" onClick={onDelegate}>
           Let Pi decide
