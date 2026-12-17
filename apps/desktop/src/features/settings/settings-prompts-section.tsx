@@ -87,6 +87,7 @@ export function SettingsPromptsSection({
   const emptyAction = SUGGESTION_PROMPT_ACTIONS.find((key) => !draft[key].trim());
   const dirty =
     draft.keepPriorContext !== prompts.keepPriorContext ||
+    draft.autoCommitTasks !== prompts.autoCommitTasks ||
     SUGGESTION_PROMPT_ACTIONS.some((key) => draft[key].trim() !== prompts[key]);
   const startsFresh = action !== "another" && !draft.keepPriorContext;
   const preview =
@@ -182,6 +183,25 @@ export function SettingsPromptsSection({
           </label>
           <p className="settings-row__description" id={`${id}-context-description`}>
             {t("settings.prompts.keepPriorContextDescription")}
+          </p>
+        </div>
+        <div>
+          <label className="settings-prompts__checkbox">
+            <input
+              type="checkbox"
+              checked={draft.autoCommitTasks}
+              disabled={saving}
+              aria-describedby={`${id}-autocommit-description`}
+              onChange={(event) => {
+                const autoCommitTasks = event.currentTarget.checked;
+                setEdits((current) => ({ ...current, autoCommitTasks }));
+                setError("");
+              }}
+            />
+            {t("settings.prompts.autoCommitTasks")}
+          </label>
+          <p className="settings-row__description" id={`${id}-autocommit-description`}>
+            {t("settings.prompts.autoCommitTasksDescription")}
           </p>
         </div>
         <div className="settings-prompts__buttons">

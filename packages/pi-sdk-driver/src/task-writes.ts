@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
 import { access, lstat, realpath, stat } from "node:fs/promises";
-import { homedir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { delimiter, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 
 // Pi resolves these spellings specially. Do not check a different path from the one Pi opens.
@@ -128,6 +128,17 @@ export function buildTaskShellPath(
 
 // Catch direct cleanup requests before dispatching any part of a command chain.
 // This is an accident guard, not a shell interpreter.
+function isSafeTempSubpath(target: string): boolean {
+  if (!target || /[*?[$`\\]/.test(target) || target.split("/").includes("..")) return false;
+  const normalized = posix.normalize(target.replaceAll("\\", "/"));
+  if (normalized.includes("..")) return false;
+  const tempRoots = ["/tmp", "/private/tmp", tmpdir().replaceAll("\\", "/").replace(/\/+$/, "")];
+  return tempRoots.some(
+    (root) =>
+      root.length > 1 && normalized.startsWith(`${root}/`) && normalized.length > root.length + 1,
+  );
+}
+
 export function requestsBulkCleanup(command: string): boolean {
   const words: string[] = [];
   function cleanup(): boolean {
@@ -136,9 +147,22 @@ export function requestsBulkCleanup(command: string): boolean {
     const program = words[index]?.split("/").pop();
     const args = words.slice(index + 1);
     if (program === "rm") {
+      let recursive = false;
+      let pastFlags = false;
+      const targets: string[] = [];
       for (const arg of args) {
-        if (arg === "--") break;
-        if (/^(?:--recursive|-[a-zA-Z]*[rR][a-zA-Z]*)$/.test(arg)) return true;
+        if (!pastFlags && arg === "--") {
+          pastFlags = true;
+          continue;
+        }
+        if (!pastFlags && arg.startsWith("-")) {
+          if (/^(?:--recursive|-[a-zA-Z]*[rR][a-zA-Z]*)$/.test(arg)) recursive = true;
+        } else {
+          targets.push(arg);
+        }
+      }
+      if (recursive) {
+        return targets.length === 0 || !targets.every(isSafeTempSubpath);
       }
     }
     if (program === "make" || program === "gmake") return args.includes("clean");

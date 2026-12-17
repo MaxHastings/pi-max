@@ -22,6 +22,7 @@ import {
   type ProjectTaskSource,
   type SaveSuggestionProjectGoal,
 } from "../../contracts/code-suggestion";
+import { autoCommitVerifiedTask } from "../platform/files/auto-commit";
 import {
   readSuggestionProjectGoal,
   saveSuggestionProjectGoal,
@@ -1526,6 +1527,26 @@ export class DesktopAppStore {
             .catch((error: unknown) => {
               console.warn("[app-store] Could not name approved task", error);
             });
+        }
+        if (this.state.suggestionPrompts.autoCommitTasks) {
+          await this.sessionEventQueues.get(key);
+          const completedTranscript = await transcript();
+          const completedOutcome = this.sessionState.lastRunOutcomeBySession.get(key);
+          if (verifyAutoTaskTurn(completedTranscript, completedOutcome).ok) {
+            const committed = await autoCommitVerifiedTask(workspace.path, request.text);
+            if (committed.status === "committed") {
+              const label = committed.hash
+                ? `Committed ${committed.hash} · ${committed.subject}`
+                : `Committed · ${committed.subject}`;
+              this.addExtensionNotice(target, {
+                id: randomUUID(),
+                level: "info",
+                message: label,
+                createdAt: new Date().toISOString(),
+              });
+              this.emit();
+            }
+          }
         }
         return;
       }

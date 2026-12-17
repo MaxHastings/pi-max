@@ -60,10 +60,14 @@ export function decisionReplyBody(text: string): string | undefined {
 
 export type SuggestionPromptAction = keyof typeof DEFAULT_SUGGESTION_PROMPTS;
 export type SuggestionPrompts = Readonly<Record<SuggestionPromptAction, string>>;
-export type SuggestionPromptSettings = SuggestionPrompts & { readonly keepPriorContext: boolean };
+export type SuggestionPromptSettings = SuggestionPrompts & {
+  readonly keepPriorContext: boolean;
+  readonly autoCommitTasks: boolean;
+};
 export const DEFAULT_SUGGESTION_PROMPT_SETTINGS: SuggestionPromptSettings = {
   ...DEFAULT_SUGGESTION_PROMPTS,
   keepPriorContext: false,
+  autoCommitTasks: true,
 };
 export const SUGGESTION_PROMPT_ACTIONS = [
   "refine-direction",
@@ -81,13 +85,19 @@ export function parseSuggestionPrompts(value: unknown): SuggestionPromptSettings
   const record = value as Record<string, unknown>;
   if (
     Object.keys(record).some(
-      (key) => key !== "keepPriorContext" && !Object.hasOwn(DEFAULT_SUGGESTION_PROMPTS, key),
+      (key) =>
+        key !== "keepPriorContext" &&
+        key !== "autoCommitTasks" &&
+        !Object.hasOwn(DEFAULT_SUGGESTION_PROMPTS, key),
     )
   ) {
     throw new Error("Unrecognized prompt settings.");
   }
   if (Object.hasOwn(record, "keepPriorContext") && typeof record.keepPriorContext !== "boolean") {
     throw new Error("Keep prior context must be on or off.");
+  }
+  if (Object.hasOwn(record, "autoCommitTasks") && typeof record.autoCommitTasks !== "boolean") {
+    throw new Error("Auto-commit verified tasks must be on or off.");
   }
   const read = (key: SuggestionPromptAction) => {
     const text = record[key];
@@ -108,6 +118,7 @@ export function parseSuggestionPrompts(value: unknown): SuggestionPromptSettings
       : DEFAULT_SUGGESTION_PROMPTS.prepare,
     start: read("start"),
     keepPriorContext: record.keepPriorContext === true,
+    autoCommitTasks: record.autoCommitTasks !== false,
   };
 }
 

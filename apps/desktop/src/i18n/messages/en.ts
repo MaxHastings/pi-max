@@ -179,6 +179,9 @@ export const en = {
   "settings.prompts.keepPriorContext": "Keep prior context",
   "settings.prompts.keepPriorContextDescription":
     "Build, Maintain, and Start task use fresh context by default. Try this always uses fresh context to prepare the task.",
+  "settings.prompts.autoCommitTasks": "Auto-commit verified tasks",
+  "settings.prompts.autoCommitTasksDescription":
+    "Create a local git commit automatically after an approved task completes cleanly with passing checks. Never pushes or amends.",
   "settings.prompts.preview": "Message preview",
   "settings.prompts.freshPreviewDescription":
     "This action starts a fresh context. Pi receives this message and the current session instructions.",
