@@ -32,7 +32,7 @@ Pi-Max is Max Hastings’s fork of [Matthew Lam’s pi-gui](https://github.com/m
 
 ## Download Pi-Max
 
-**[Download the Apple Silicon Mac preview (.dmg)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.22/Pi-Max-1.0.2-preview.22-arm64.dmg)** · [Release notes and SHA-256](https://github.com/MaxHastings/pi-max/releases/tag/pi-max-v1.0.2-preview.22)
+**[Download the Apple Silicon Mac preview (.dmg)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.23/Pi-Max-1.0.2-preview.23-arm64.dmg)** · [Release notes and SHA-256](https://github.com/MaxHastings/pi-max/releases/tag/pi-max-v1.0.2-preview.23)
 
 This preview is ad-hoc signed, without an Apple Developer ID signature or notarization.
 macOS may block it. Check the download against the release checksum or
